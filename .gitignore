@@ -2,3 +2,4 @@
 build/
 articles/
 res/
+run_cluster.sh

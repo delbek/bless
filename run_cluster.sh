@@ -6,6 +6,7 @@
 #SBATCH --cpus-per-task=16
 #SBATCH --partition=kolyoz-cuda
 #SBATCH --exclude=kolyoz19
+#SBATCH -C H200
 #SBATCH --gres=gpu:1
 #SBATCH --time=0-00:10:00
 #SBATCH --output=res/shortest-%j.out
