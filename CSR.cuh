@@ -1,0 +1,309 @@
+#pragma once
+
+#include <fstream>
+#include <string>
+#include <vector>
+#include <algorithm>
+#include <iostream>
+#include <random>
+#include <unordered_map>
+#include <unordered_set>
+#include <numeric>
+#include <stdexcept>
+
+template <class T>
+class CSR
+{
+public:
+	CSR() = default;
+	CSR(std::string filename, bool undirected, bool binary);
+	CSR(const CSR& other) = delete;
+	CSR(CSR&& other) noexcept = delete;
+	CSR& operator=(const CSR& other) = delete;
+	CSR& operator=(CSR&& other) noexcept = delete;
+	~CSR();
+
+	void constructFromBinary(std::string filename);
+    void saveToBinary(std::string filename);
+
+	[[nodiscard]] inline unsigned& getN() {return m_N;}
+	[[nodiscard]] inline unsigned& getNNZ() {return m_NNZ;}
+	[[nodiscard]] inline unsigned*& getRowPtrs() {return m_RowPtrs;}
+	[[nodiscard]] inline unsigned*& getCols() {return m_Cols;}
+    [[nodiscard]] inline T*& getVals() {return m_Vals;}
+
+	unsigned* degreeOrder(bool ascending = true);
+	void sortAdjByWeight();
+	unsigned* deltaOffsets(unsigned delta);
+
+private:
+	bool permutationCheck(unsigned* inversePermutation);
+	void applyPermutation(unsigned* inversePermutation);
+
+private:
+	unsigned m_N;
+	unsigned m_NNZ;
+
+	unsigned* m_RowPtrs;
+	unsigned* m_Cols;
+    T* m_Vals;
+};
+
+template <class T>
+CSR<T>::CSR(std::string filename, bool undirected, bool binary)
+{
+	std::ifstream file(filename);
+	if (!file.is_open())
+	{
+		throw std::runtime_error("Failed to open file from which to construct CSR.");
+	}
+
+	while (file.peek() == '%')
+	{
+		file.ignore(2048, '\n');
+	}
+
+	unsigned noLines;
+
+	file >> m_N >> m_N >> noLines;
+
+	std::vector<std::vector<std::pair<unsigned, T>>> adjList(m_N);
+
+	unsigned i, j;
+	T value;
+	m_NNZ = 0;
+	double read;
+	for (unsigned iter = 0; iter < noLines; ++iter)
+	{
+		file >> i >> j;
+		if (!binary) file >> read;
+		else read = 1;
+		if (i == j || read == 0) continue;
+
+		value = static_cast<T>(read);
+		--i;
+		--j;
+
+		adjList[i].emplace_back(j, value);
+		++m_NNZ;
+
+		if (undirected)
+		{
+			++m_NNZ;
+			adjList[j].emplace_back(i, value);
+		}
+	}
+	file.close();
+
+	std::cout << "Number of vertices: " << m_N << std::endl;
+	std::cout << "Number of edges: " << m_NNZ << std::endl;
+	std::cout << "Sparsity: " << std::fixed << static_cast<double>(m_NNZ) / (static_cast<double>(m_N) * static_cast<double>(m_N)) << std::endl;
+
+	m_RowPtrs = new unsigned[m_N + 1];
+	m_Cols = new unsigned[m_NNZ];
+    m_Vals = new T[m_NNZ];
+
+	m_RowPtrs[0] = 0;
+	for (unsigned i = 0; i < m_N; ++i)
+	{
+		m_RowPtrs[i + 1] = adjList[i].size();
+	}
+
+	for (unsigned i = 0; i < m_N; ++i)
+	{
+		m_RowPtrs[i + 1] += m_RowPtrs[i];
+		for (unsigned nnz = 0; nnz < adjList[i].size(); ++nnz)
+		{
+			m_Cols[m_RowPtrs[i] + nnz] = adjList[i][nnz].first;
+            m_Vals[m_RowPtrs[i] + nnz] = adjList[i][nnz].second;
+		}
+	}
+}
+
+template <class T>
+CSR<T>::~CSR()
+{
+	delete[] m_RowPtrs;
+	delete[] m_Cols;
+    delete[] m_Vals;
+}
+
+template <class T>
+void CSR<T>::saveToBinary(std::string filename)
+{
+    std::ofstream out(filename, std::ios::binary);
+
+    out.write(reinterpret_cast<const char*>(&m_N), (sizeof(unsigned)));
+    out.write(reinterpret_cast<const char*>(&m_NNZ), (sizeof(unsigned)));
+
+    out.write(reinterpret_cast<const char*>(m_RowPtrs), (sizeof(unsigned) * (m_N + 1)));
+    out.write(reinterpret_cast<const char*>(m_Cols), (sizeof(unsigned) * m_NNZ));
+    out.write(reinterpret_cast<const char*>(m_Vals), (sizeof(T) * m_NNZ));
+
+    out.close();
+}
+
+template <class T>
+void CSR<T>::constructFromBinary(std::string filename)
+{
+    std::ifstream in(filename, std::ios::binary);
+
+    in.read(reinterpret_cast<char*>(&m_N), sizeof(unsigned));
+    in.read(reinterpret_cast<char*>(&m_NNZ), sizeof(unsigned));
+
+    m_RowPtrs = new unsigned[m_N + 1];
+    in.read(reinterpret_cast<char*>(m_RowPtrs), (sizeof(unsigned) * (m_N + 1)));
+
+    m_Cols = new unsigned[m_NNZ];
+    in.read(reinterpret_cast<char*>(m_Cols), (sizeof(unsigned) * m_NNZ));
+
+    m_Vals = new T[m_NNZ];
+    in.read(reinterpret_cast<char*>(m_Vals), (sizeof(T) * m_NNZ));
+
+    in.close();
+}
+
+template <class T>
+unsigned* CSR<T>::degreeOrder(bool ascending)
+{
+	std::vector<std::pair<unsigned, unsigned>> degrees(m_N);
+
+	for (unsigned i = 0; i < m_N; ++i)
+	{
+		degrees[i].first = i;
+		degrees[i].second = m_RowPtrs[i + 1] - m_RowPtrs[i];
+	}
+	std::sort(degrees.begin(), degrees.end(), [&](const auto& a, const auto& b)
+	{
+		if (a.second != b.second) return (ascending ? a.second < b.second : a.second > b.second);
+		return a.first < b.first;
+	});
+
+	unsigned* inversePermutation = new unsigned[m_N];
+
+	for (unsigned i = 0; i < m_N; ++i)
+	{
+		inversePermutation[degrees[i].first] = i;
+	}
+	applyPermutation(inversePermutation);
+
+	return inversePermutation;
+}
+
+template <class T>
+bool CSR<T>::permutationCheck(unsigned* inversePermutation)
+{
+	bool* check = new bool[m_N];
+	std::fill(check, check + m_N, false);
+
+	for (unsigned i = 0; i < m_N; ++i)
+	{
+		if (check[inversePermutation[i]] == true) return false;
+		check[inversePermutation[i]] = true;
+	}
+	for (unsigned i = 0; i < m_N; ++i)
+	{
+		if (check[i] == false) return false;
+	}
+	delete[] check;
+	
+	return true;
+}
+
+template <class T>
+void CSR<T>::applyPermutation(unsigned* inversePermutation)
+{
+	if (!permutationCheck(inversePermutation))
+	{
+		throw std::runtime_error("Permutation check has failed.");
+	}
+
+	unsigned* newRowPtrs = new unsigned[m_N + 1];
+	std::fill(newRowPtrs, newRowPtrs + m_N + 1, 0);
+
+	for (unsigned oldRow = 0; oldRow < m_N; ++oldRow)
+	{
+		unsigned newRow = inversePermutation[oldRow];
+		newRowPtrs[newRow + 1] = m_RowPtrs[oldRow + 1] - m_RowPtrs[oldRow];
+	}
+
+	for (unsigned j = 0; j < m_N; ++j)
+	{
+		newRowPtrs[j + 1] += newRowPtrs[j];
+	}
+
+	unsigned* newCols = new unsigned[m_NNZ];
+	T* newVals = new T[m_NNZ];
+
+	for (unsigned oldRow = 0; oldRow < m_N; ++oldRow)
+	{
+		unsigned newRow = inversePermutation[oldRow];
+		unsigned start = m_RowPtrs[oldRow];
+		unsigned end = m_RowPtrs[oldRow + 1];
+
+		for (unsigned nnz = start; nnz < end; ++nnz)
+		{
+			unsigned oldCol = m_Cols[nnz];
+			unsigned newCol = inversePermutation[oldCol];
+			T value = m_Vals[nnz];
+			newCols[newRowPtrs[newRow] + (nnz - start)] = newCol;
+			newVals[newRowPtrs[newRow] + (nnz - start)] = value;
+		}
+	}
+
+	delete[] m_RowPtrs;
+	delete[] m_Cols;
+	delete[] m_Vals;
+
+	m_RowPtrs = newRowPtrs;
+	m_Cols = newCols;
+	m_Vals = newVals;
+}
+
+template <class T>
+void CSR<T>::sortAdjByWeight()
+{
+	#pragma omp parallel for num_threads(omp_get_max_threads()) schedule(dynamic, 2048)
+	for (unsigned i = 0; i < m_N; ++i)
+	{
+		unsigned start = m_RowPtrs[i];
+		unsigned end = m_RowPtrs[i + 1];
+		std::vector<std::pair<unsigned, T>> adj(end - start); // move this outside the for inside pragma omp parallel
+		for (unsigned nnz = start; nnz < end; ++nnz)
+		{
+			adj[nnz - start] = {m_Cols[nnz], m_Vals[nnz]};
+		}
+		std::sort(adj.begin(), adj.end(), [&](const auto& a, const auto& b)
+		{
+			return (a.second < b.second);
+		});
+		for (unsigned nnz = start; nnz < end; ++nnz)
+		{
+			m_Cols[nnz] = adj[nnz - start].first;
+			m_Vals[nnz] = adj[nnz - start].second;
+		}
+	}
+}
+
+template <class T>
+unsigned* CSR<T>::deltaOffsets(unsigned delta)
+{
+	unsigned* offsets = new unsigned[m_N];
+	
+	for (unsigned i = 0; i < m_N; ++i)
+	{
+		unsigned start = m_RowPtrs[i];
+		unsigned end = m_RowPtrs[i + 1];
+
+		offsets[i] = end;
+		for (unsigned nnz = start; nnz < end; ++nnz)
+		{
+			if (m_Vals[nnz] >= delta)
+			{
+				offsets[i] = nnz;
+				break;
+			}
+		}
+	}
+	return offsets;
+}
