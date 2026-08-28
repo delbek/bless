@@ -40,7 +40,7 @@ ShortestPathResult DeltaStepping::nearFar(unsigned source)
     }
     double avgWeight = static_cast<double>(weightSum) / nnz;
     double avgDegree = static_cast<double>(nnz) / n;
-    unsigned constant = 20;
+    unsigned constant = 32;
     unsigned delta = static_cast<unsigned>(constant * std::max(1.0, std::round(avgWeight / avgDegree)));
     std::cout << "Starting delta: " << delta << std::endl;
 

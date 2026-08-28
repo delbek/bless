@@ -36,6 +36,14 @@ public:
 	void sortAdjByWeight();
 	unsigned* deltaOffsets(unsigned delta);
 
+	// for virtual graph
+	[[nodiscard]] inline unsigned& getVirtualN() {return m_VirtualN;}
+	[[nodiscard]] inline unsigned*& getVirtualRowPtrs() {return m_VirtualRowPtrs;}
+	[[nodiscard]] inline unsigned*& getVirtualToReal() {return m_VirtualToReal;}
+	[[nodiscard]] inline unsigned*& getRealPtrs() {return m_RealPtrs;}
+	void createVirtualGraph(unsigned maxDegree);
+	// for virtual graph
+
 private:
 	bool permutationCheck(unsigned* inversePermutation);
 	void applyPermutation(unsigned* inversePermutation);
@@ -47,6 +55,13 @@ private:
 	unsigned* m_RowPtrs;
 	unsigned* m_Cols;
     T* m_Vals;
+
+	// for virtual graph
+	unsigned m_VirtualN;
+	unsigned* m_VirtualRowPtrs;
+	unsigned* m_VirtualToReal;
+	unsigned* m_RealPtrs;
+	// for virtual graph
 };
 
 template <class T>
@@ -102,6 +117,9 @@ CSR<T>::CSR(std::string filename, bool undirected, bool binary)
 	m_RowPtrs = new unsigned[m_N + 1];
 	m_Cols = new unsigned[m_NNZ];
     m_Vals = new T[m_NNZ];
+	m_VirtualRowPtrs = nullptr;
+	m_VirtualToReal = nullptr;
+	m_RealPtrs = nullptr;
 
 	m_RowPtrs[0] = 0;
 	for (unsigned i = 0; i < m_N; ++i)
@@ -126,6 +144,10 @@ CSR<T>::~CSR()
 	delete[] m_RowPtrs;
 	delete[] m_Cols;
     delete[] m_Vals;
+
+	delete[] m_VirtualRowPtrs;
+	delete[] m_VirtualToReal;
+	delete[] m_RealPtrs;
 }
 
 template <class T>
@@ -306,4 +328,51 @@ unsigned* CSR<T>::deltaOffsets(unsigned delta)
 		}
 	}
 	return offsets;
+}
+
+template <class T>
+void CSR<T>::createVirtualGraph(unsigned maxDegree)
+{
+	m_VirtualN = 0;
+	for (unsigned i = 0; i < m_N; ++i)
+	{
+		unsigned total = m_RowPtrs[i + 1] - m_RowPtrs[i];
+		if (total == 0) total = 1;
+		m_VirtualN += (total + maxDegree - 1) / maxDegree;
+	}
+	
+	m_VirtualRowPtrs = new unsigned[m_VirtualN + 1]();
+	m_VirtualToReal = new unsigned[m_VirtualN];
+	m_RealPtrs = new unsigned[m_N + 1]();
+
+	unsigned vid = 0;
+	for (unsigned i = 0; i < m_N; ++i)
+	{
+		m_VirtualToReal[vid] = i;
+		unsigned startID = vid;
+		unsigned total = 0;
+		for (unsigned nnz = m_RowPtrs[i]; nnz < m_RowPtrs[i + 1]; ++nnz)
+		{
+			if (total >= maxDegree)
+			{
+				total = 0;
+				++vid;
+				m_VirtualToReal[vid] = i;
+			}
+			++m_VirtualRowPtrs[vid + 1];
+			++total;
+		}
+		++vid;
+		m_RealPtrs[i + 1] = m_RealPtrs[i] + vid - startID;
+	}
+
+	for (unsigned i = 0; i < m_VirtualN; ++i)
+	{
+		m_VirtualRowPtrs[i + 1] += m_VirtualRowPtrs[i];
+	}
+
+	assert(m_RowPtrs[m_N] == m_VirtualRowPtrs[m_VirtualN]);
+	assert(m_RealPtrs[m_N] == m_VirtualN);
+
+	std::cout << "Total number of virtual vertices: " << m_VirtualN << std::endl;
 }

@@ -51,6 +51,17 @@ struct ShortestPathResult
     double time;
 };
 
+inline void verifyCorrectness(unsigned n, unsigned* reference, unsigned* result)
+{
+    for (unsigned i = 0; i < n; ++i)
+    {
+        if (reference[i] != result[i])
+        {
+            throw std::runtime_error("Kernel is incorrect.");
+        }
+    }
+}
+
 // 1 x unsigned
 using u8 = uint8_t;
 using u16 = uint16_t;

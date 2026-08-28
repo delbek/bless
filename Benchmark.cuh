@@ -162,34 +162,32 @@ double Benchmark::run(const Matrix& matrix)
     unsigned source = inverse[5000];
     csr->sortAdjByWeight();
 
+    csr->createVirtualGraph(64);
+
     BellmanFord bf(csr);
+    DeltaStepping ds(csr);
+
     auto filteredLazy = bf.bellmanFordIntFilteredLazy(source);
     std::cout << "Filtered Lazy: " << filteredLazy.time * 1000 << " milliseconds." << std::endl;
+
     auto filtered = bf.bellmanFordIntFiltered(source);
     std::cout << "Filtered: " << filtered.time * 1000 << " milliseconds." << std::endl;
-    DeltaStepping ds(csr);
+
+    auto filteredLazyVirtual = bf.bellmanFordIntFilteredLazyVirtual(source);
+    std::cout << "Filtered Lazy Virtual: " << filteredLazyVirtual.time * 1000 << " milliseconds." << std::endl;
+
     auto nearFar = ds.nearFar(source);
     std::cout << "Near Far: " << nearFar.time * 1000 << " milliseconds." << std::endl;
 
-    unsigned visited = 0;
-    for (unsigned i = 0; i < csr->getN(); ++i)
-    {
-        if (filteredLazy.distances[i] != nearFar.distances[i])
-        {
-            throw std::runtime_error("Kernel is incorrect.");
-        }
-        if (filteredLazy.distances[i] != UNSIGNED_MAX)
-        {
-            ++visited;
-        }
-    }
-    std::cout << "No visited: " << visited << std::endl;
+    verifyCorrectness(csr->getN(), filteredLazy.distances, filteredLazyVirtual.distances);
+    verifyCorrectness(csr->getN(), filteredLazy.distances, nearFar.distances);
 
     delete csr;
     
     delete[] filteredLazy.distances;
     delete[] filtered.distances;
     delete[] nearFar.distances;
+    delete[] filteredLazyVirtual.distances;
 
     return 0;
 }
