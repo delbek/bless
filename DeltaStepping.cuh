@@ -42,7 +42,7 @@ ShortestPathResult DeltaStepping::nearFar(unsigned source)
     double avgDegree = static_cast<double>(nnz) / n;
     unsigned constant = 32;
     unsigned delta = static_cast<unsigned>(constant * std::max(1.0, std::round(avgWeight / avgDegree)));
-    std::cout << "Starting delta: " << delta << std::endl;
+    //std::cout << "Starting delta: " << delta << std::endl;
 
     unsigned* deltaOffsets = csr->deltaOffsets(delta);
 
@@ -71,9 +71,9 @@ ShortestPathResult DeltaStepping::nearFar(unsigned source)
                                                 allocateSharedMemory,
                                                 0))
 
-    std::cout << "Grid size: " << gridSize << " - Block size: " << blockSize << std::endl;
-    std::cout << "No total warps: " << gridSize * blockSize / WARP_SIZE << std::endl;
-    std::cout << "No warps per block: " << blockSize / WARP_SIZE << std::endl;
+    //std::cout << "Grid size: " << gridSize << " - Block size: " << blockSize << std::endl;
+    //std::cout << "No total warps: " << gridSize * blockSize / WARP_SIZE << std::endl;
+    //std::cout << "No warps per block: " << blockSize / WARP_SIZE << std::endl;
 
     unsigned* d_N;
     unsigned* d_RowPtrs;
@@ -92,7 +92,6 @@ ShortestPathResult DeltaStepping::nearFar(unsigned source)
 
     unsigned noWords = (n + 31) / 32;
 
-    // data structure
     gpuErrchk(cudaMalloc(&d_N, sizeof(unsigned)))
     gpuErrchk(cudaMalloc(&d_RowPtrs, sizeof(unsigned) * (n + 1)))
     gpuErrchk(cudaMalloc(&d_Cols, sizeof(unsigned) * nnz))
@@ -121,7 +120,7 @@ ShortestPathResult DeltaStepping::nearFar(unsigned source)
     gpuErrchk(cudaMemset(d_Near, 0, sizeof(unsigned) * noWords))
 
     unsigned idx = source / 32;
-    unsigned value = (1 << (source % 32));
+    unsigned value = (1u << (source % 32));
     gpuErrchk(cudaMemcpy(d_Frontier, &source, sizeof(unsigned), cudaMemcpyHostToDevice))
     gpuErrchk(cudaMemcpy(d_Near + idx, &value, sizeof(unsigned), cudaMemcpyHostToDevice))
 

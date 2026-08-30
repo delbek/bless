@@ -62,6 +62,13 @@ inline void verifyCorrectness(unsigned n, unsigned* reference, unsigned* result)
     }
 }
 
+inline unsigned rand(unsigned min, unsigned max)
+{
+    static thread_local std::mt19937 gen(std::random_device{}());
+    std::uniform_int_distribution<unsigned> dist(min, max);
+    return dist(gen);
+}
+
 // 1 x unsigned
 using u8 = uint8_t;
 using u16 = uint16_t;

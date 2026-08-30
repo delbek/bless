@@ -157,12 +157,14 @@ double Benchmark::run(const Matrix& matrix)
     double endCSR = omp_get_wtime();
     std::cout << "CSR construction completed in: " << endCSR - startCSR << " seconds." << std::endl;
     //
+    
+    //csr->createDirectedWeightedGraph(matrix.filename + "_weighted.mtx");
 
     unsigned* inverse = csr->degreeOrder();
     unsigned source = inverse[5000];
     csr->sortAdjByWeight();
 
-    csr->createVirtualGraph(64);
+    csr->createVirtualGraph(128);
 
     BellmanFord bf(csr);
     DeltaStepping ds(csr);
@@ -181,6 +183,16 @@ double Benchmark::run(const Matrix& matrix)
 
     verifyCorrectness(csr->getN(), filteredLazy.distances, filteredLazyVirtual.distances);
     verifyCorrectness(csr->getN(), filteredLazy.distances, nearFar.distances);
+
+    unsigned visited = 0;
+    for (unsigned i = 0; i < csr->getN(); ++i)
+    {
+        if (filteredLazy.distances[i] != UNSIGNED_MAX)
+        {
+            ++visited;
+        }
+    }
+    std::cout << "Total visited: " << visited << std::endl;
 
     delete csr;
     

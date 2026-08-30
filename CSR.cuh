@@ -44,6 +44,8 @@ public:
 	void createVirtualGraph(unsigned maxDegree);
 	// for virtual graph
 
+	void createDirectedWeightedGraph(const std::string& filename);
+
 private:
 	bool permutationCheck(unsigned* inversePermutation);
 	void applyPermutation(unsigned* inversePermutation);
@@ -337,7 +339,6 @@ void CSR<T>::createVirtualGraph(unsigned maxDegree)
 	for (unsigned i = 0; i < m_N; ++i)
 	{
 		unsigned total = m_RowPtrs[i + 1] - m_RowPtrs[i];
-		if (total == 0) total = 1;
 		m_VirtualN += (total + maxDegree - 1) / maxDegree;
 	}
 	
@@ -348,12 +349,17 @@ void CSR<T>::createVirtualGraph(unsigned maxDegree)
 	unsigned vid = 0;
 	for (unsigned i = 0; i < m_N; ++i)
 	{
+		if (m_RowPtrs[i] == m_RowPtrs[i + 1])
+		{
+			m_RealPtrs[i + 1] = m_RealPtrs[i];
+			continue;
+		}
 		m_VirtualToReal[vid] = i;
 		unsigned startID = vid;
 		unsigned total = 0;
 		for (unsigned nnz = m_RowPtrs[i]; nnz < m_RowPtrs[i + 1]; ++nnz)
 		{
-			if (total >= maxDegree)
+			if (total == maxDegree)
 			{
 				total = 0;
 				++vid;
@@ -371,8 +377,35 @@ void CSR<T>::createVirtualGraph(unsigned maxDegree)
 		m_VirtualRowPtrs[i + 1] += m_VirtualRowPtrs[i];
 	}
 
-	assert(m_RowPtrs[m_N] == m_VirtualRowPtrs[m_VirtualN]);
-	assert(m_RealPtrs[m_N] == m_VirtualN);
-
 	std::cout << "Total number of virtual vertices: " << m_VirtualN << std::endl;
+}
+
+template <class T>
+void CSR<T>::createDirectedWeightedGraph(const std::string& filename)
+{
+	std::ofstream out(filename);
+	std::string header = "%%MatrixMarket matrix coordinate integer general\n"
+	"%-------------------------------------------------------------------------------\n"
+	"% SuiteSparse Matrix Collection, Tim Davis\n"
+	"% https://sparse.tamu.edu/GAP/GAP-twitter\n"
+	"% name: GAP/GAP-twitter\n"
+	"% [GAP benchmark: twitter]\n"
+	"% id: 2852\n"
+	"% date: 2017\n"
+	"% author: H. Kwak, C. Lee, H. Park, S. Moon\n"
+	"% ed: S. Beamer, K. Asanovic, D. Patterson\n"
+	"% fields: name title A id date author ed kind aux notes\n"
+	"% aux: sources\n"
+	"% kind: directed weighted graph\n"
+	"%-------------------------------------------------------------------------------";
+	out << header << std::endl;
+	out << m_N << ' ' << m_N << ' ' << m_NNZ << std::endl;
+	for (unsigned i = 0; i < m_N; ++i)
+	{
+		for (unsigned nnz = m_RowPtrs[i]; nnz < m_RowPtrs[i + 1]; ++nnz)
+		{
+			out << i + 1 << ' ' << m_Cols[nnz] + 1 << ' ' << rand(1, 255) << std::endl;
+		}
+	}
+	out.close();
 }

@@ -68,9 +68,7 @@ ShortestPathResult BellmanFord::bellmanFordIntFilteredLazy(unsigned source)
     unsigned* d_DistancesNext;
     unsigned* d_Frontier;
     unsigned* d_FrontierNextSize;
-    BellmanFordKernels::BellmanFordPerformance* d_Performance;
 
-    // data structure
     gpuErrchk(cudaMalloc(&d_N, sizeof(unsigned)))
     gpuErrchk(cudaMalloc(&d_RowPtrs, sizeof(unsigned) * (n + 1)))
     gpuErrchk(cudaMalloc(&d_Cols, sizeof(unsigned) * nnz))
@@ -79,7 +77,6 @@ ShortestPathResult BellmanFord::bellmanFordIntFilteredLazy(unsigned source)
     gpuErrchk(cudaMalloc(&d_DistancesNext, sizeof(unsigned) * n))
     gpuErrchk(cudaMalloc(&d_Frontier, sizeof(unsigned) * n))
     gpuErrchk(cudaMalloc(&d_FrontierNextSize, sizeof(unsigned)))
-    gpuErrchk(cudaMalloc(&d_Performance, sizeof(BellmanFordKernels::BellmanFordPerformance)))
 
     gpuErrchk(cudaMemcpy(d_N, &n, sizeof(unsigned), cudaMemcpyHostToDevice))
     gpuErrchk(cudaMemcpy(d_RowPtrs, rowPtrs, sizeof(unsigned) * (n + 1), cudaMemcpyHostToDevice))
@@ -88,6 +85,24 @@ ShortestPathResult BellmanFord::bellmanFordIntFilteredLazy(unsigned source)
     gpuErrchk(cudaMemcpy(d_Distances, result.distances, sizeof(unsigned) * n, cudaMemcpyHostToDevice))
     gpuErrchk(cudaMemcpy(d_DistancesNext, result.distances, sizeof(unsigned) * n, cudaMemcpyHostToDevice))
     gpuErrchk(cudaMemcpy(d_Frontier, &source, sizeof(unsigned), cudaMemcpyHostToDevice))
+
+    // performance allocation
+    BellmanFordKernels::BellmanFordPerformance* d_Performance;
+    unsigned* d_BigFrontiers;
+    unsigned long long* d_LazyCost;
+    unsigned long long* d_LevelTime;
+    gpuErrchk(cudaMalloc(&d_Performance, sizeof(BellmanFordKernels::BellmanFordPerformance)))
+    gpuErrchk(cudaMalloc(&d_BigFrontiers, sizeof(unsigned) * n))
+    gpuErrchk(cudaMalloc(&d_LazyCost, sizeof(unsigned long long) * n))
+    gpuErrchk(cudaMalloc(&d_LevelTime, sizeof(unsigned long long) * n))
+
+    BellmanFordKernels::BellmanFordPerformance hostPerformance;
+    hostPerformance.noLevels = 0;
+    hostPerformance.bigFrontiers = d_BigFrontiers;
+    hostPerformance.lazyCost = d_LazyCost;
+    hostPerformance.levelTime = d_LevelTime;
+    gpuErrchk(cudaMemcpy(d_Performance, &hostPerformance, sizeof(BellmanFordKernels::BellmanFordPerformance), cudaMemcpyHostToDevice))
+    // performance allocation
 
     std::array<void*, 9> args =
     {
@@ -116,11 +131,39 @@ ShortestPathResult BellmanFord::bellmanFordIntFilteredLazy(unsigned source)
 
     gpuErrchk(cudaMemcpy(result.distances, d_Distances, sizeof(unsigned) * n, cudaMemcpyDeviceToHost))
 
-    BellmanFordKernels::BellmanFordPerformance performance;
-    gpuErrchk(cudaMemcpy(&performance, d_Performance, sizeof(BellmanFordKernels::BellmanFordPerformance), cudaMemcpyDeviceToHost))
-    std::cout << "No levels: " << performance.noLevels << std::endl;
-    std::cout << "No frontiers: " << performance.noFrontiers << std::endl;
+    // performance results
+    gpuErrchk(cudaMemcpy(&hostPerformance, d_Performance, sizeof(BellmanFordKernels::BellmanFordPerformance), cudaMemcpyDeviceToHost))
+    unsigned* bigFrontiers = new unsigned[hostPerformance.noLevels];
+    gpuErrchk(cudaMemcpy(bigFrontiers, hostPerformance.bigFrontiers, sizeof(unsigned) * hostPerformance.noLevels, cudaMemcpyDeviceToHost))
+    unsigned long long* lazyCost = new unsigned long long[hostPerformance.noLevels + 1];
+    gpuErrchk(cudaMemcpy(lazyCost, hostPerformance.lazyCost, sizeof(unsigned long long) * (hostPerformance.noLevels + 1), cudaMemcpyDeviceToHost))
+    unsigned long long* levelTime = new unsigned long long[hostPerformance.noLevels + 1];
+    gpuErrchk(cudaMemcpy(levelTime, hostPerformance.levelTime, sizeof(unsigned long long) * (hostPerformance.noLevels + 1), cudaMemcpyDeviceToHost))
+
+    unsigned totalFrontiers = 0;
+    unsigned long long total = 0;
+    for (unsigned i = 0; i < hostPerformance.noLevels; ++i)
+    {
+        total += (levelTime[i + 1] - levelTime[i]);
+    }
+    double mult = static_cast<double>(total) / (result.time * 1000);
+    for (unsigned i = 0; i < hostPerformance.noLevels; ++i)
+    {
+        unsigned long long took = (levelTime[i + 1] - levelTime[i]);
+        unsigned long long lazyTook = (levelTime[i + 1] - lazyCost[i + 1]);
+        std::cout << "LEVEL: " << i << " - Took: " << static_cast<double>(took) / mult << " - Frontier: " << bigFrontiers[i] << " - Lazy Cost: " << static_cast<double>(lazyTook) / mult << std::endl;
+        totalFrontiers += bigFrontiers[i];
+    }
+
+    std::cout << "TOTAL NUMBER OF FRONTIERS: " << totalFrontiers << std::endl;
+
+    delete[] bigFrontiers;
+    delete[] lazyCost;
+    delete[] levelTime;
     gpuErrchk(cudaFree(d_Performance))
+    gpuErrchk(cudaFree(d_BigFrontiers))
+    gpuErrchk(cudaFree(d_LevelTime))
+    // performance results
 
     gpuErrchk(cudaFree(d_N))
     gpuErrchk(cudaFree(d_RowPtrs))
@@ -180,12 +223,15 @@ ShortestPathResult BellmanFord::bellmanFordIntFilteredLazyVirtual(unsigned sourc
     unsigned* d_RealPtrs;
     unsigned* d_Distances;
     unsigned* d_DistancesNext;
-    unsigned* d_Frontier;
+    unsigned* d_FrontierBig;
+    unsigned* d_FrontierSmall;
     unsigned* d_FrontierInitialSize;
-    unsigned* d_FrontierNextSize;
-    BellmanFordKernels::BellmanFordPerformance* d_Performance;
+    unsigned* d_FrontierBigNextSize;
+    unsigned* d_FrontierSmallNextSize;
+    unsigned* d_DirtyVertices;
 
-    // data structure
+    unsigned noWords = (n + 31) / 32;
+
     gpuErrchk(cudaMalloc(&d_N, sizeof(unsigned)))
     gpuErrchk(cudaMalloc(&d_VirtualRowPtrs, sizeof(unsigned) * (virtualN + 1)))
     gpuErrchk(cudaMalloc(&d_Cols, sizeof(unsigned) * nnz))
@@ -194,10 +240,12 @@ ShortestPathResult BellmanFord::bellmanFordIntFilteredLazyVirtual(unsigned sourc
     gpuErrchk(cudaMalloc(&d_RealPtrs, sizeof(unsigned) * (n + 1)))
     gpuErrchk(cudaMalloc(&d_Distances, sizeof(unsigned) * n))
     gpuErrchk(cudaMalloc(&d_DistancesNext, sizeof(unsigned) * n))
-    gpuErrchk(cudaMalloc(&d_Frontier, sizeof(unsigned) * virtualN))
+    gpuErrchk(cudaMalloc(&d_FrontierBig, sizeof(unsigned) * virtualN))
+    gpuErrchk(cudaMalloc(&d_FrontierSmall, sizeof(unsigned) * virtualN))
     gpuErrchk(cudaMalloc(&d_FrontierInitialSize, sizeof(unsigned)))
-    gpuErrchk(cudaMalloc(&d_FrontierNextSize, sizeof(unsigned)))
-    gpuErrchk(cudaMalloc(&d_Performance, sizeof(BellmanFordKernels::BellmanFordPerformance)))
+    gpuErrchk(cudaMalloc(&d_FrontierBigNextSize, sizeof(unsigned)))
+    gpuErrchk(cudaMalloc(&d_FrontierSmallNextSize, sizeof(unsigned)))
+    gpuErrchk(cudaMalloc(&d_DirtyVertices, sizeof(unsigned) * noWords))
 
     gpuErrchk(cudaMemcpy(d_N, &n, sizeof(unsigned), cudaMemcpyHostToDevice))
     gpuErrchk(cudaMemcpy(d_VirtualRowPtrs, virtualRowPtrs, sizeof(unsigned) * (virtualN + 1), cudaMemcpyHostToDevice))
@@ -207,17 +255,39 @@ ShortestPathResult BellmanFord::bellmanFordIntFilteredLazyVirtual(unsigned sourc
     gpuErrchk(cudaMemcpy(d_RealPtrs, realPtrs, sizeof(unsigned) * (n + 1), cudaMemcpyHostToDevice))
     gpuErrchk(cudaMemcpy(d_Distances, result.distances, sizeof(unsigned) * n, cudaMemcpyHostToDevice))
     gpuErrchk(cudaMemcpy(d_DistancesNext, result.distances, sizeof(unsigned) * n, cudaMemcpyHostToDevice))
+    gpuErrchk(cudaMemset(d_DirtyVertices, 0, sizeof(unsigned) * noWords))
 
     std::vector<unsigned> initialFrontiers;
     for (unsigned vid = realPtrs[source]; vid < realPtrs[source + 1]; ++vid)
     {
         initialFrontiers.emplace_back(vid);
     }
-    gpuErrchk(cudaMemcpy(d_Frontier, initialFrontiers.data(), sizeof(unsigned) * initialFrontiers.size(), cudaMemcpyHostToDevice))
+    gpuErrchk(cudaMemcpy(d_FrontierBig, initialFrontiers.data(), sizeof(unsigned) * initialFrontiers.size(), cudaMemcpyHostToDevice))
     unsigned size = initialFrontiers.size();
     gpuErrchk(cudaMemcpy(d_FrontierInitialSize, &size, sizeof(unsigned), cudaMemcpyHostToDevice))
 
-    std::array<void*, 12> args =
+    // performance allocation
+    BellmanFordKernels::BellmanFordPerformance* d_Performance;
+    unsigned* d_BigFrontiers;
+    unsigned* d_SmallFrontiers;
+    unsigned long long* d_LazyCost;
+    unsigned long long* d_LevelTime;
+    gpuErrchk(cudaMalloc(&d_Performance, sizeof(BellmanFordKernels::BellmanFordPerformance)))
+    gpuErrchk(cudaMalloc(&d_BigFrontiers, sizeof(unsigned) * n))
+    gpuErrchk(cudaMalloc(&d_SmallFrontiers, sizeof(unsigned) * n))
+    gpuErrchk(cudaMalloc(&d_LazyCost, sizeof(unsigned long long) * n))
+    gpuErrchk(cudaMalloc(&d_LevelTime, sizeof(unsigned long long) * n))
+
+    BellmanFordKernels::BellmanFordPerformance hostPerformance;
+    hostPerformance.noLevels = 0;
+    hostPerformance.bigFrontiers = d_BigFrontiers;
+    hostPerformance.smallFrontiers = d_SmallFrontiers;
+    hostPerformance.lazyCost = d_LazyCost;
+    hostPerformance.levelTime = d_LevelTime;
+    gpuErrchk(cudaMemcpy(d_Performance, &hostPerformance, sizeof(BellmanFordKernels::BellmanFordPerformance), cudaMemcpyHostToDevice))
+    // performance allocation
+
+    std::array<void*, 15> args =
     {
         (void*)&d_N,
         (void*)&d_VirtualRowPtrs,
@@ -227,9 +297,12 @@ ShortestPathResult BellmanFord::bellmanFordIntFilteredLazyVirtual(unsigned sourc
         (void*)&d_RealPtrs,
         (void*)&d_Distances,
         (void*)&d_DistancesNext,
-        (void*)&d_Frontier,
+        (void*)&d_FrontierBig,
+        (void*)&d_FrontierSmall,
         (void*)&d_FrontierInitialSize,
-        (void*)&d_FrontierNextSize,
+        (void*)&d_FrontierBigNextSize,
+        (void*)&d_FrontierSmallNextSize,
+        (void*)&d_DirtyVertices,
         (void*)&d_Performance
     };
 
@@ -245,13 +318,44 @@ ShortestPathResult BellmanFord::bellmanFordIntFilteredLazyVirtual(unsigned sourc
     gpuErrchk(cudaDeviceSynchronize())
     result.time = omp_get_wtime() - start;
 
-    gpuErrchk(cudaMemcpy(result.distances, d_Distances, sizeof(unsigned) * n, cudaMemcpyDeviceToHost))
+    gpuErrchk(cudaMemcpy(result.distances, d_DistancesNext, sizeof(unsigned) * n, cudaMemcpyDeviceToHost))
 
-    BellmanFordKernels::BellmanFordPerformance performance;
-    gpuErrchk(cudaMemcpy(&performance, d_Performance, sizeof(BellmanFordKernels::BellmanFordPerformance), cudaMemcpyDeviceToHost))
-    std::cout << "No levels: " << performance.noLevels << std::endl;
-    std::cout << "No frontiers: " << performance.noFrontiers << std::endl;
+    // performance results
+    gpuErrchk(cudaMemcpy(&hostPerformance, d_Performance, sizeof(BellmanFordKernels::BellmanFordPerformance), cudaMemcpyDeviceToHost))
+    unsigned* bigFrontiers = new unsigned[hostPerformance.noLevels];
+    gpuErrchk(cudaMemcpy(bigFrontiers, hostPerformance.bigFrontiers, sizeof(unsigned) * hostPerformance.noLevels, cudaMemcpyDeviceToHost))
+    unsigned* smallFrontiers = new unsigned[hostPerformance.noLevels];
+    gpuErrchk(cudaMemcpy(smallFrontiers, hostPerformance.smallFrontiers, sizeof(unsigned) * hostPerformance.noLevels, cudaMemcpyDeviceToHost))
+    unsigned long long* lazyCost = new unsigned long long[hostPerformance.noLevels + 1];
+    gpuErrchk(cudaMemcpy(lazyCost, hostPerformance.lazyCost, sizeof(unsigned long long) * (hostPerformance.noLevels + 1), cudaMemcpyDeviceToHost))
+    unsigned long long* levelTime = new unsigned long long[hostPerformance.noLevels + 1];
+    gpuErrchk(cudaMemcpy(levelTime, hostPerformance.levelTime, sizeof(unsigned long long) * (hostPerformance.noLevels + 1), cudaMemcpyDeviceToHost))
+
+    unsigned totalFrontiers = 0;
+    unsigned long long total = 0;
+    for (unsigned i = 0; i < hostPerformance.noLevels; ++i)
+    {
+        total += (levelTime[i + 1] - levelTime[i]);
+    }
+    double mult = static_cast<double>(total) / (result.time * 1000);
+    for (unsigned i = 0; i < hostPerformance.noLevels; ++i)
+    {
+        unsigned long long took = (levelTime[i + 1] - levelTime[i]);
+        unsigned long long lazyTook = (levelTime[i + 1] - lazyCost[i + 1]);
+        std::cout << "LEVEL: " << i << " - Took: " << static_cast<double>(took) / mult << " - Big Frontier: " << bigFrontiers[i] << " - Small Frontier: " << smallFrontiers[i] << " - Lazy Cost: " << static_cast<double>(lazyTook) / mult << std::endl;
+        totalFrontiers += (bigFrontiers[i] + smallFrontiers[i]);
+    }
+
+    std::cout << "TOTAL NUMBER OF FRONTIERS: " << totalFrontiers << std::endl; 
+
+    delete[] bigFrontiers;
+    delete[] smallFrontiers;
+    delete[] levelTime;
     gpuErrchk(cudaFree(d_Performance))
+    gpuErrchk(cudaFree(d_BigFrontiers))
+    gpuErrchk(cudaFree(d_SmallFrontiers))
+    gpuErrchk(cudaFree(d_LevelTime))
+    // performance results
 
     gpuErrchk(cudaFree(d_N))
     gpuErrchk(cudaFree(d_VirtualRowPtrs))
@@ -261,9 +365,12 @@ ShortestPathResult BellmanFord::bellmanFordIntFilteredLazyVirtual(unsigned sourc
     gpuErrchk(cudaFree(d_RealPtrs))
     gpuErrchk(cudaFree(d_Distances))
     gpuErrchk(cudaFree(d_DistancesNext))
-    gpuErrchk(cudaFree(d_Frontier))
+    gpuErrchk(cudaFree(d_FrontierBig))
+    gpuErrchk(cudaFree(d_FrontierSmall))
     gpuErrchk(cudaFree(d_FrontierInitialSize))
-    gpuErrchk(cudaFree(d_FrontierNextSize))
+    gpuErrchk(cudaFree(d_FrontierBigNextSize))
+    gpuErrchk(cudaFree(d_FrontierSmallNextSize))
+    gpuErrchk(cudaFree(d_DirtyVertices))
 
     return result;
 }
@@ -311,7 +418,6 @@ ShortestPathResult BellmanFord::bellmanFordIntFiltered(unsigned source)
     unsigned* d_FrontierNext;
     unsigned* d_FrontierNextSize;
 
-    // data structure
     gpuErrchk(cudaMalloc(&d_RowPtrs, sizeof(unsigned) * (n + 1)))
     gpuErrchk(cudaMalloc(&d_Cols, sizeof(unsigned) * nnz))
     gpuErrchk(cudaMalloc(&d_Vals, sizeof(unsigned) * nnz))
@@ -332,7 +438,22 @@ ShortestPathResult BellmanFord::bellmanFordIntFiltered(unsigned source)
     gpuErrchk(cudaMemcpy(d_Distances, kernelDistances, sizeof(unsigned long long) * n, cudaMemcpyHostToDevice))
     gpuErrchk(cudaMemcpy(d_Frontier, &source, sizeof(unsigned), cudaMemcpyHostToDevice))
 
-    std::array<void*, 7> args =
+    // performance allocation
+    BellmanFordKernels::BellmanFordPerformance* d_Performance;
+    unsigned* d_BigFrontiers;
+    unsigned long long* d_LevelTime;
+    gpuErrchk(cudaMalloc(&d_Performance, sizeof(BellmanFordKernels::BellmanFordPerformance)))
+    gpuErrchk(cudaMalloc(&d_BigFrontiers, sizeof(unsigned) * n))
+    gpuErrchk(cudaMalloc(&d_LevelTime, sizeof(unsigned long long) * n))
+
+    BellmanFordKernels::BellmanFordPerformance hostPerformance;
+    hostPerformance.noLevels = 0;
+    hostPerformance.bigFrontiers = d_BigFrontiers;
+    hostPerformance.levelTime = d_LevelTime;
+    gpuErrchk(cudaMemcpy(d_Performance, &hostPerformance, sizeof(BellmanFordKernels::BellmanFordPerformance), cudaMemcpyHostToDevice))
+    // performance allocation
+
+    std::array<void*, 8> args =
     {
         (void*)&d_RowPtrs,
         (void*)&d_Cols,
@@ -340,7 +461,8 @@ ShortestPathResult BellmanFord::bellmanFordIntFiltered(unsigned source)
         (void*)&d_Distances,
         (void*)&d_Frontier,
         (void*)&d_FrontierNext,
-        (void*)&d_FrontierNextSize
+        (void*)&d_FrontierNextSize,
+        (void*)&d_Performance
     };
 
     double start = omp_get_wtime();
@@ -361,6 +483,36 @@ ShortestPathResult BellmanFord::bellmanFordIntFiltered(unsigned source)
         result.distances[i] = static_cast<unsigned>(kernelDistances[i] >> 32);
     }
     delete[] kernelDistances;
+
+    // performance results
+    gpuErrchk(cudaMemcpy(&hostPerformance, d_Performance, sizeof(BellmanFordKernels::BellmanFordPerformance), cudaMemcpyDeviceToHost))
+    unsigned* bigFrontiers = new unsigned[hostPerformance.noLevels];
+    gpuErrchk(cudaMemcpy(bigFrontiers, hostPerformance.bigFrontiers, sizeof(unsigned) * hostPerformance.noLevels, cudaMemcpyDeviceToHost))
+    unsigned long long* levelTime = new unsigned long long[hostPerformance.noLevels + 1];
+    gpuErrchk(cudaMemcpy(levelTime, hostPerformance.levelTime, sizeof(unsigned long long) * (hostPerformance.noLevels + 1), cudaMemcpyDeviceToHost))
+
+    unsigned totalFrontiers = 0;
+    unsigned long long total = 0;
+    for (unsigned i = 0; i < hostPerformance.noLevels; ++i)
+    {
+        total += (levelTime[i + 1] - levelTime[i]);
+    }
+    double mult = static_cast<double>(total) / (result.time * 1000);
+    for (unsigned i = 0; i < hostPerformance.noLevels; ++i)
+    {
+        unsigned long long took = (levelTime[i + 1] - levelTime[i]);
+        std::cout << "LEVEL: " << i << " - Took: " << static_cast<double>(took) / mult << " - Frontier: " << bigFrontiers[i] << std::endl;
+        totalFrontiers += bigFrontiers[i];
+    }
+
+    std::cout << "TOTAL NUMBER OF FRONTIERS: " << totalFrontiers << std::endl;
+
+    delete[] bigFrontiers;
+    delete[] levelTime;
+    gpuErrchk(cudaFree(d_Performance))
+    gpuErrchk(cudaFree(d_BigFrontiers))
+    gpuErrchk(cudaFree(d_LevelTime))
+    // performance results
 
     gpuErrchk(cudaFree(d_RowPtrs))
     gpuErrchk(cudaFree(d_Cols))
