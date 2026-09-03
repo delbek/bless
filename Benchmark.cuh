@@ -162,7 +162,7 @@ double Benchmark::run(const Matrix& matrix)
 
     unsigned* inverse = csr->degreeOrder();
     unsigned source = inverse[5000];
-    csr->sortAdjByWeight();
+    csr->sortAdjById();
 
     csr->createVirtualGraph(128);
 
@@ -198,8 +198,8 @@ double Benchmark::run(const Matrix& matrix)
     
     delete[] filteredLazy.distances;
     delete[] filtered.distances;
-    delete[] nearFar.distances;
     delete[] filteredLazyVirtual.distances;
+    delete[] nearFar.distances;
 
     return 0;
 }

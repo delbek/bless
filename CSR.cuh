@@ -33,7 +33,9 @@ public:
     [[nodiscard]] inline T*& getVals() {return m_Vals;}
 
 	unsigned* degreeOrder(bool ascending = true);
-	void sortAdjByWeight();
+	void sortAdjByWeight(bool ascending = true);
+	void sortAdjById(bool ascending = true);
+	void sortAdjByIndegree(bool ascending = true);
 	unsigned* deltaOffsets(unsigned delta);
 
 	// for virtual graph
@@ -43,6 +45,9 @@ public:
 	[[nodiscard]] inline unsigned*& getRealPtrs() {return m_RealPtrs;}
 	void createVirtualGraph(unsigned maxDegree);
 	// for virtual graph
+
+	std::vector<std::pair<unsigned, unsigned>> computeIndegrees();
+	void cacheVertices(unsigned cacheSize, unsigned*& idtocache, unsigned*& cachetoid);
 
 	void createDirectedWeightedGraph(const std::string& filename);
 
@@ -199,8 +204,7 @@ unsigned* CSR<T>::degreeOrder(bool ascending)
 	}
 	std::sort(degrees.begin(), degrees.end(), [&](const auto& a, const auto& b)
 	{
-		if (a.second != b.second) return (ascending ? a.second < b.second : a.second > b.second);
-		return a.first < b.first;
+		return ascending ? (a.second < b.second) : (a.second > b.second);
 	});
 
 	unsigned* inversePermutation = new unsigned[m_N];
@@ -285,21 +289,72 @@ void CSR<T>::applyPermutation(unsigned* inversePermutation)
 }
 
 template <class T>
-void CSR<T>::sortAdjByWeight()
+void CSR<T>::sortAdjByWeight(bool ascending)
 {
 	#pragma omp parallel for num_threads(omp_get_max_threads()) schedule(dynamic, 2048)
 	for (unsigned i = 0; i < m_N; ++i)
 	{
 		unsigned start = m_RowPtrs[i];
 		unsigned end = m_RowPtrs[i + 1];
-		std::vector<std::pair<unsigned, T>> adj(end - start); // move this outside the for inside pragma omp parallel
+		std::vector<std::pair<unsigned, T>> adj(end - start); // move this outside the for, inside pragma omp parallel
 		for (unsigned nnz = start; nnz < end; ++nnz)
 		{
 			adj[nnz - start] = {m_Cols[nnz], m_Vals[nnz]};
 		}
 		std::sort(adj.begin(), adj.end(), [&](const auto& a, const auto& b)
 		{
-			return (a.second < b.second);
+			return ascending ? (a.second < b.second) : (a.second > b.second);
+		});
+		for (unsigned nnz = start; nnz < end; ++nnz)
+		{
+			m_Cols[nnz] = adj[nnz - start].first;
+			m_Vals[nnz] = adj[nnz - start].second;
+		}
+	}
+}
+
+template <class T>
+void CSR<T>::sortAdjById(bool ascending)
+{
+	#pragma omp parallel for num_threads(omp_get_max_threads()) schedule(dynamic, 2048)
+	for (unsigned i = 0; i < m_N; ++i)
+	{
+		unsigned start = m_RowPtrs[i];
+		unsigned end = m_RowPtrs[i + 1];
+		std::vector<std::pair<unsigned, T>> adj(end - start); // move this outside the for, inside pragma omp parallel
+		for (unsigned nnz = start; nnz < end; ++nnz)
+		{
+			adj[nnz - start] = {m_Cols[nnz], m_Vals[nnz]};
+		}
+		std::sort(adj.begin(), adj.end(), [&](const auto& a, const auto& b)
+		{
+			return ascending ? (a.first < b.first) : (a.first > b.first);
+		});
+		for (unsigned nnz = start; nnz < end; ++nnz)
+		{
+			m_Cols[nnz] = adj[nnz - start].first;
+			m_Vals[nnz] = adj[nnz - start].second;
+		}
+	}
+}
+
+template <class T>
+void CSR<T>::sortAdjByIndegree(bool ascending)
+{
+	auto indegrees = std::move(this->computeIndegrees());
+	#pragma omp parallel for num_threads(omp_get_max_threads()) schedule(dynamic, 2048)
+	for (unsigned i = 0; i < m_N; ++i)
+	{
+		unsigned start = m_RowPtrs[i];
+		unsigned end = m_RowPtrs[i + 1];
+		std::vector<std::pair<unsigned, T>> adj(end - start); // move this outside the for, inside pragma omp parallel
+		for (unsigned nnz = start; nnz < end; ++nnz)
+		{
+			adj[nnz - start] = {m_Cols[nnz], m_Vals[nnz]};
+		}
+		std::sort(adj.begin(), adj.end(), [&](const auto& a, const auto& b)
+		{
+			return ascending ? (indegrees[a.first].second < indegrees[b.first].second) : (indegrees[a.first].second > indegrees[b.first].second);
 		});
 		for (unsigned nnz = start; nnz < end; ++nnz)
 		{
@@ -378,6 +433,52 @@ void CSR<T>::createVirtualGraph(unsigned maxDegree)
 	}
 
 	std::cout << "Total number of virtual vertices: " << m_VirtualN << std::endl;
+}
+
+template <class T>
+std::vector<std::pair<unsigned, unsigned>> CSR<T>::computeIndegrees()
+{
+	std::vector<std::pair<unsigned, unsigned>> indegrees(m_N);
+	for (unsigned i = 0; i < m_N; ++i)
+	{
+		indegrees[i] = {i, 0};
+	}
+
+	for (unsigned i = 0; i < m_N; ++i)
+	{
+		for (unsigned ptr = m_RowPtrs[i]; ptr < m_RowPtrs[i + 1]; ++ptr)
+		{
+			unsigned j = m_Cols[ptr];
+			++indegrees[j].second;
+		}
+	}
+	
+	return indegrees;
+}
+
+template <class T>
+void CSR<T>::cacheVertices(unsigned cacheSize, unsigned*& idtocache, unsigned*& cachetoid)
+{
+	auto indegrees = std::move(this->computeIndegrees());
+
+	std::sort(indegrees.begin(), indegrees.end(), [&](const auto& a, const auto& b)
+	{
+		return (a.second > b.second);
+	});
+
+	idtocache = new unsigned[m_N];
+	cachetoid = new unsigned[cacheSize];
+	for (unsigned i = 0; i < cacheSize; ++i)
+	{
+		idtocache[indegrees[i].first] = i;
+		cachetoid[i] = indegrees[i].first;
+	}
+	for (unsigned i = cacheSize; i < m_N; ++i)
+	{
+		unsigned encoded = 0;
+		encoded |= (1u << 31);
+		idtocache[indegrees[i].first] = encoded;
+	}
 }
 
 template <class T>
