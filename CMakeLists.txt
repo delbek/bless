@@ -33,16 +33,27 @@ endif()
 find_package(CURL REQUIRED)
 #
 
+# METIS
+set(GKLIB_PATH "${CMAKE_CURRENT_SOURCE_DIR}/third_party/GKlib")
+add_subdirectory(third_party/GKlib)
+add_subdirectory(third_party/METIS)
+#
+
 include_directories(.)
 
 add_executable(shortest
     main.cu
 )
 
+target_include_directories(shortest PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/third_party/METIS/build/xinclude
+)
+
 target_link_libraries(shortest PRIVATE
     CURL::libcurl
     OpenMP::OpenMP_CXX
     CUDA::cudart
+    metis
 )
 
 if(MPI_FOUND)

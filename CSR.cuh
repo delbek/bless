@@ -11,6 +11,10 @@
 #include <numeric>
 #include <stdexcept>
 
+// metis
+#include <metis.h>
+// metis
+
 template <class T>
 class CSR
 {
@@ -48,6 +52,9 @@ public:
 
 	std::vector<std::pair<unsigned, unsigned>> computeIndegrees();
 	void cacheVertices(unsigned cacheSize, unsigned*& idtocache, unsigned*& cachetoid);
+
+	unsigned* partition(unsigned noParts);
+	unsigned* partitionOrderWithDegreeSort(unsigned*& parts, unsigned noParts, bool ascending = true);
 
 	void createDirectedWeightedGraph(const std::string& filename);
 
@@ -479,6 +486,98 @@ void CSR<T>::cacheVertices(unsigned cacheSize, unsigned*& idtocache, unsigned*& 
 		encoded |= (1u << 31);
 		idtocache[indegrees[i].first] = encoded;
 	}
+}
+
+template <class T>
+unsigned* CSR<T>::partition(unsigned noParts)
+{
+	idx_t nvtxs = static_cast<idx_t>(m_N);
+	idx_t ncon = 1;
+
+	std::vector<idx_t> xadj(m_N + 1);
+	for (unsigned i = 0; i <= m_N; ++i)
+	{
+		xadj[i] = static_cast<idx_t>(m_RowPtrs[i]);
+	}
+
+	std::vector<idx_t> adjncy(m_NNZ);
+	for (unsigned i = 0; i < m_NNZ; ++i)
+	{
+		adjncy[i] = static_cast<idx_t>(m_Cols[i]);
+	}
+
+	idx_t nparts = static_cast<idx_t>(noParts);
+
+	idx_t options[METIS_NOPTIONS];
+	METIS_SetDefaultOptions(options);
+	options[METIS_OPTION_OBJTYPE] = METIS_OBJTYPE_CUT;
+
+	idx_t edgecut = 0;
+	std::vector<idx_t> part(m_N);
+
+	int status = METIS_PartGraphKway(&nvtxs, &ncon, xadj.data(), adjncy.data(),
+		nullptr, nullptr, nullptr, &nparts, nullptr, nullptr, options, &edgecut, part.data());
+
+	if (status != METIS_OK)
+	{
+		throw std::runtime_error("METIS partitioning failed.");
+	}
+
+	std::cout << "METIS edge cut: " << edgecut << std::endl;
+
+	unsigned* result = new unsigned[m_N];
+	for (unsigned i = 0; i < m_N; ++i)
+	{
+		result[i] = static_cast<unsigned>(part[i]);
+	}
+
+	return result;
+}
+
+template <class T>
+unsigned* CSR<T>::partitionOrderWithDegreeSort(unsigned*& parts, unsigned noParts, bool ascending)
+{
+	std::vector<unsigned> partPtrs(noParts + 1, 0);
+	for (unsigned i = 0; i < m_N; ++i)
+	{
+		++partPtrs[parts[i] + 1];
+	}
+	for (unsigned i = 0; i < noParts; ++i)
+	{
+		partPtrs[i + 1] += partPtrs[i];
+	}
+
+	std::vector<unsigned> cursor(partPtrs.begin(), partPtrs.end() - 1);
+	std::vector<std::pair<unsigned, unsigned>> permutation(m_N); // new -> old
+	for (unsigned i = 0; i < m_N; ++i)
+	{
+		unsigned slot = cursor[parts[i]]++;
+		permutation[slot] = {i, m_RowPtrs[i + 1] - m_RowPtrs[i]};
+	}
+
+	for (unsigned p = 0; p < noParts; ++p)
+	{
+		std::sort(permutation.begin() + partPtrs[p], permutation.begin() + partPtrs[p + 1], [&](const auto& a, const auto& b)
+		{
+			return ascending ? (a.second < b.second) : (a.second > b.second);
+		});
+	}
+
+	unsigned* newParts = new unsigned[m_N];
+	unsigned* inversePermutation = new unsigned[m_N];
+
+	for (unsigned slot = 0; slot < m_N; ++slot)
+	{
+		inversePermutation[permutation[slot].first] = slot;
+		newParts[slot] = parts[permutation[slot].first];
+	}
+
+	delete[] parts;
+	parts = newParts;
+	
+	applyPermutation(inversePermutation);
+
+	return inversePermutation;
 }
 
 template <class T>

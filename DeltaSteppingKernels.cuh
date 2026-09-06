@@ -119,6 +119,7 @@ namespace DeltaSteppingKernels
                 }
                 grid.sync();
                 nearQueueSize = *frontierNextSize;
+                grid.sync();
             }
             // near ends
 
@@ -165,6 +166,7 @@ namespace DeltaSteppingKernels
             
             nearQueueSize = *frontierNextSize;
             cont = (*contPtr) || (nearQueueSize);
+            grid.sync();
         }
     }
 
@@ -284,6 +286,7 @@ namespace DeltaSteppingKernels
                 }
                 grid.sync();
                 nearQueueSize = *frontierNextSize;
+                grid.sync();
             }
             // near ends
 
@@ -364,6 +367,7 @@ namespace DeltaSteppingKernels
             
             nearQueueSize = *frontierNextSize;
             cont = (*contPtr);
+            grid.sync();
         }
     }
 }

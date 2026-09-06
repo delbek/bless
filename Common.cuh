@@ -19,6 +19,8 @@ using namespace cooperative_groups;
 #define WARP_SIZE 32
 #define UNSIGNED_MAX 4294967295
 #define UNSIGNED_LONG_MAX 18446744073709551615
+#define PROFILING
+//#define TEST
 
 #define gpuErrchk(ans) { gpuAssert((ans), __FILE__, __LINE__); }
 inline void gpuAssert(cudaError_t code, const char *file, int line, bool abort=true)
@@ -51,7 +53,7 @@ struct ShortestPathResult
     double time;
 };
 
-inline void verifyCorrectness(unsigned n, unsigned* reference, unsigned* result)
+void verifyCorrectness(unsigned n, unsigned* reference, unsigned* result)
 {
     for (unsigned i = 0; i < n; ++i)
     {
@@ -62,7 +64,7 @@ inline void verifyCorrectness(unsigned n, unsigned* reference, unsigned* result)
     }
 }
 
-inline unsigned rand(unsigned min, unsigned max)
+unsigned rand(unsigned min, unsigned max)
 {
     static thread_local std::mt19937 gen(std::random_device{}());
     std::uniform_int_distribution<unsigned> dist(min, max);

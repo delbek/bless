@@ -89,7 +89,13 @@ void Benchmark::test()
     SuiteSparseDownloader::MatrixFilter filter;
 
     filter.names = {
-        "test"
+        //"webbase-2001.mtx_weighted",
+        "GAP-twitter",
+        "GAP-kron",
+        "com-Friendster.mtx_weighted"
+        //"GAP-web",
+        //"it-2004.mtx_weighted",
+        //"GAP-urand"
     };
 
     std::vector<SuiteSparseDownloader::MatrixInfo> matrices;
@@ -100,6 +106,7 @@ void Benchmark::test()
         matrix.isBinary = false;
         matrix.numericSymmetry = 0;
         matrix.installationPath = DIRECTORY + matrix.name + ".mtx";
+        matrix.isValid = true;
         matrices.emplace_back(matrix);
     }
 
@@ -161,28 +168,55 @@ double Benchmark::run(const Matrix& matrix)
     //csr->createDirectedWeightedGraph(matrix.filename + "_weighted.mtx");
 
     unsigned* inverse = csr->degreeOrder();
-    unsigned source = inverse[5000];
     csr->sortAdjById();
+
+    /*
+    unsigned noParts = 7;
+    unsigned* parts = csr->partition(noParts);
+    unsigned* inverse = csr->partitionOrderWithDegreeSort(parts, noParts);
+    */
+
+    unsigned source = inverse[5000];
 
     csr->createVirtualGraph(128);
 
     BellmanFord bf(csr);
     DeltaStepping ds(csr);
 
-    auto filteredLazy = bf.bellmanFordIntFilteredLazy(source);
-    std::cout << "Filtered Lazy: " << filteredLazy.time * 1000 << " milliseconds." << std::endl;
-
+    std::cout << "------------------------------------------" << std::endl;
     auto filtered = bf.bellmanFordIntFiltered(source);
     std::cout << "Filtered: " << filtered.time * 1000 << " milliseconds." << std::endl;
 
+    std::cout << "------------------------------------------" << std::endl;
+    auto filteredLazy = bf.bellmanFordIntFilteredLazy(source);
+    std::cout << "Filtered Lazy: " << filteredLazy.time * 1000 << " milliseconds." << std::endl;
+
+    std::cout << "------------------------------------------" << std::endl;
     auto filteredLazyVirtual = bf.bellmanFordIntFilteredLazyVirtual(source);
     std::cout << "Filtered Lazy Virtual: " << filteredLazyVirtual.time * 1000 << " milliseconds." << std::endl;
 
+    /*
+    std::cout << "------------------------------------------" << std::endl;
+    auto filteredLazyVirtualIndegreeCaching = bf.bellmanFordIntFilteredLazyVirtualIndegreeCaching(source);
+    std::cout << "Filtered Lazy Virtual Indegree Caching: " << filteredLazyVirtualIndegreeCaching.time * 1000 << " milliseconds." << std::endl;
+
+    std::cout << "------------------------------------------" << std::endl;
+    auto filteredLazyVirtualPartition = bf.bellmanFordIntFilteredLazyVirtualPartition(source, noParts, parts);
+    std::cout << "Filtered Lazy Virtual Partition: " << filteredLazyVirtualPartition.time * 1000 << " milliseconds." << std::endl;
+
+    std::cout << "------------------------------------------" << std::endl;
     auto nearFar = ds.nearFar(source);
     std::cout << "Near Far: " << nearFar.time * 1000 << " milliseconds." << std::endl;
+    */
+
+    std::cout << "------------------------------------------" << std::endl;
 
     verifyCorrectness(csr->getN(), filteredLazy.distances, filteredLazyVirtual.distances);
+    /*
+    verifyCorrectness(csr->getN(), filteredLazy.distances, filteredLazyVirtualIndegreeCaching.distances);
+    verifyCorrectness(csr->getN(), filteredLazy.distances, filteredLazyVirtualPartition.distances);
     verifyCorrectness(csr->getN(), filteredLazy.distances, nearFar.distances);
+    */
 
     unsigned visited = 0;
     for (unsigned i = 0; i < csr->getN(); ++i)
@@ -195,11 +229,16 @@ double Benchmark::run(const Matrix& matrix)
     std::cout << "Total visited: " << visited << std::endl;
 
     delete csr;
+    //delete[] parts;
     
-    delete[] filteredLazy.distances;
     delete[] filtered.distances;
+    delete[] filteredLazy.distances;
     delete[] filteredLazyVirtual.distances;
+    /*
+    delete[] filteredLazyVirtualIndegreeCaching.distances;
+    delete[] filteredLazyVirtualPartition.distances;
     delete[] nearFar.distances;
+    */
 
     return 0;
 }
