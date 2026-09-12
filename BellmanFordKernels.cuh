@@ -89,7 +89,6 @@ namespace BellmanFordKernels
                                             unsigned* const __restrict__ frontierNextSize,
                                             BellmanFordPerformance* const __restrict__ performance)
     {
-        auto warp = coalesced_threads();
         auto grid = this_grid();
         const unsigned threadID = blockIdx.x * blockDim.x + threadIdx.x;
         const unsigned noThreads = gridDim.x * blockDim.x;
@@ -103,12 +102,16 @@ namespace BellmanFordKernels
         unsigned iter = 0;
         while (currQueueSize != 0)
         {
+            #ifdef PROFILING
             if (threadID == 0)
             {
                 performance->levelTime[performance->noLevels] = getTime();
                 performance->numFrontiers[performance->noLevels] = currQueueSize;
                 ++performance->noLevels;
-
+            }
+            #endif
+            if (threadID == 0)
+            {
                 *frontierNextSize = 0;
             }
             grid.sync();
@@ -149,114 +152,27 @@ namespace BellmanFordKernels
             swap(frontier, frontierNext);
             grid.sync();
         }
-        if (threadID == 0)
-        {
-            performance->levelTime[performance->noLevels] = getTime();
-        }
-    }
-
-    __global__ void integerBellmanFordFilteredLazy( const unsigned* const __restrict__ nPtr,
-                                                    const unsigned* const __restrict__ rowPtrs,
-                                                    const unsigned* const __restrict__ cols,
-                                                    const unsigned* const __restrict__ vals,
-                                                    unsigned* const __restrict__ distances,
-                                                    unsigned* const __restrict__ distancesNext,
-                                                    unsigned* const __restrict__ frontier,
-                                                    unsigned* const __restrict__ frontierNextSize,
-                                                    BellmanFordPerformance* const __restrict__ performance)
-    {
-        auto warp = coalesced_threads();
-        auto grid = this_grid();
-        const unsigned threadID = blockIdx.x * blockDim.x + threadIdx.x;
-        const unsigned noThreads = gridDim.x * blockDim.x;
-
-        const unsigned virtualWarpSize = WARP_SIZE;
-        const unsigned noWarps = noThreads / virtualWarpSize;
-        const unsigned warpID = threadID / virtualWarpSize;
-        const unsigned laneID = threadID % virtualWarpSize;
-
-        unsigned n = *nPtr;
-
-        unsigned currQueueSize = 1;
         #ifdef PROFILING
-        unsigned level = 0;
-        #endif
-        while (currQueueSize != 0)
-        {
-            if (threadID == 0)
-            {
-                performance->levelTime[performance->noLevels] = getTime();
-                performance->numFrontiers[performance->noLevels] = currQueueSize;
-                ++performance->noLevels;
-            }
-            #ifdef PROFILING
-            unsigned relaxedCount = 0;
-            #endif
-            for (unsigned i = warpID; i < currQueueSize; i += noWarps)
-            {
-                unsigned u = frontier[i];
-                unsigned distanceU = __ldcg(distancesNext + u); // distancesNext[u] or __ldcg(distancesNext + u) -- benchmark the performance extensively (with microbenchmarking claude designed)
-                unsigned s = rowPtrs[u];
-                unsigned e = rowPtrs[u + 1];
-                for (unsigned ptr = s + laneID; ptr < e; ptr += virtualWarpSize)
-                {
-                    unsigned v = cols[ptr];
-                    unsigned newDistance = distanceU + vals[ptr];
-                    atomicMin(distancesNext + v, newDistance);
-                    #ifdef PROFILING
-                    ++relaxedCount;
-                    #endif
-                }
-            }
-            if (threadID == 0)
-            {
-                *frontierNextSize = 0;
-            }
-            #ifdef PROFILING
-            atomicAdd(performance->numRelaxations + level, relaxedCount);
-            #endif
-            grid.sync();
-            if (threadID == 0)
-            {
-                performance->lazyCost[performance->noLevels] = getTime();
-            }
-            for (unsigned i = threadID; i < n; i += noThreads)
-            {
-                unsigned distanceCurr = distances[i];
-                unsigned distanceNext = __ldcg(distancesNext + i);
-                if (distanceCurr != distanceNext)
-                {
-                    distances[i] = distanceNext;
-                    frontier[atomicAdd(frontierNextSize, 1)] = i;
-                }
-            }
-            grid.sync();
-            currQueueSize = *frontierNextSize;
-            #ifdef PROFILING
-            ++level;
-            #endif
-            grid.sync();
-        }
         if (threadID == 0)
         {
             performance->levelTime[performance->noLevels] = getTime();
         }
+        #endif
     }
 
-    __global__ void integerBellmanFordFilteredLazyVirtual(  const unsigned* const __restrict__ nPtr,
-                                                            const unsigned* const __restrict__ virtualRowPtrs,
-                                                            const u32x2* const __restrict__ nonzeros,
-                                                            const unsigned* const __restrict__ virtualToReal,
-                                                            const unsigned* const __restrict__ realPtrs,
-                                                            unsigned* const __restrict__ distances,
-                                                            unsigned* const __restrict__ distancesNext,
-                                                            unsigned* const __restrict__ frontier,
-                                                            unsigned* const __restrict__ frontierInitialSize,
-                                                            unsigned* const __restrict__ frontierNextSize,
-                                                            BellmanFordPerformance* const __restrict__ performance)
+    __global__ void integerBellmanFordFilteredLazyVirtualFullCoherent(  const unsigned* const __restrict__ nPtr,
+                                                                        const unsigned* const __restrict__ virtualRowPtrs,
+                                                                        const u32x2* const __restrict__ nonzeros,
+                                                                        const unsigned* const __restrict__ virtualToReal,
+                                                                        const unsigned* const __restrict__ realPtrs,
+                                                                        unsigned* const __restrict__ distances,
+                                                                        unsigned* const __restrict__ distancesNext,
+                                                                        unsigned* const __restrict__ frontier,
+                                                                        unsigned* const __restrict__ frontierInitialSize,
+                                                                        unsigned* const __restrict__ frontierNextSize,
+                                                                        BellmanFordPerformance* const __restrict__ performance)
     {
         auto grid = this_grid();
-        auto cluster = this_cluster();
         const unsigned threadID = blockIdx.x * blockDim.x + threadIdx.x;
         const unsigned noThreads = gridDim.x * blockDim.x;
 
@@ -273,20 +189,20 @@ namespace BellmanFordKernels
         #endif
         while (currQueueSize != 0)
         {
+            #ifdef PROFILING
             if (threadID == 0)
             {
                 performance->levelTime[performance->noLevels] = getTime();
                 performance->numFrontiers[performance->noLevels] = currQueueSize;
                 ++performance->noLevels;
             }
-            #ifdef PROFILING
             unsigned relaxedCount = 0;
             #endif
             for (unsigned i = warpID; i < currQueueSize; i += noWarps)
             {
                 unsigned uVirtual = frontier[i];
                 unsigned uReal = virtualToReal[uVirtual];
-                unsigned distanceU = __ldcg(distancesNext + uReal);
+                unsigned distanceU = __ldcg(distancesNext + uReal); // prefetch these into registers (either by ILP or by prefetching instructions)
                 unsigned s = virtualRowPtrs[uVirtual];
                 unsigned e = virtualRowPtrs[uVirtual + 1];
                 for (unsigned ptr = s + laneID; ptr < e; ptr += virtualWarpSize) // tail divergence could be significant
@@ -318,10 +234,12 @@ namespace BellmanFordKernels
             atomicAdd(performance->numRelaxations + level, relaxedCount);
             #endif
             grid.sync();
+            #ifdef PROFILING
             if (threadID == 0)
             {
                 performance->lazyCost[performance->noLevels] = getTime();
             }
+            #endif
             for (unsigned i = threadID; i < n; i += noThreads)
             {
                 unsigned distanceCurr = distances[i];
@@ -362,82 +280,32 @@ namespace BellmanFordKernels
             }
             grid.sync();
             currQueueSize = *frontierNextSize;
+            grid.sync();
             #ifdef PROFILING
             ++level;
             #endif
-            grid.sync();
         }
+        #ifdef PROFILING
         if (threadID == 0)
         {
             performance->levelTime[performance->noLevels] = getTime();
         }
-    }
-    
-    __device__ __forceinline__ unsigned* cacheSlotPtr(unsigned* const smem, cluster_group& cluster, unsigned slotsPerBlock, unsigned slot)
-    {
-        unsigned targetRank = slot / slotsPerBlock;
-        unsigned localOffset = slot % slotsPerBlock;
-        return cluster.map_shared_rank(smem, targetRank) + localOffset;
+        #endif
     }
 
-    __device__ __forceinline__ bool isCached(unsigned raw)
-    {
-        return !static_cast<bool>(raw & 0x80000000);
-    }
-
-    __device__ __forceinline__ void cache(  unsigned* const smem,
-                                            cluster_group& cluster,
-                                            const unsigned* const __restrict__ cachetoid,
-                                            const unsigned* const __restrict__ distances,
-                                            unsigned slotsPerBlock,
-                                            unsigned cacheSize)
-    {
-        unsigned base = cluster.block_rank() * slotsPerBlock;
-        for (unsigned local = threadIdx.x; local < slotsPerBlock; local += blockDim.x)
-        {
-            if (base + local < cacheSize)
-            {
-                unsigned v = cachetoid[base + local];
-                smem[local] = distances[v];
-            }
-        }
-    }
-
-    __device__ __forceinline__ void flush(  unsigned* const smem,
-                                            cluster_group& cluster,
-                                            const unsigned* const __restrict__ cachetoid,
-                                            unsigned* const __restrict__ distances,
-                                            unsigned slotsPerBlock,
-                                            unsigned cacheSize)
-    {
-        unsigned base = cluster.block_rank() * slotsPerBlock;
-        for (unsigned local = threadIdx.x; local < slotsPerBlock; local += blockDim.x)
-        {
-            if (base + local < cacheSize)
-            {
-                unsigned v = cachetoid[base + local];
-                atomicMin(distances + v, smem[local]);
-            }
-        }
-    }
-
-    __global__ void integerBellmanFordFilteredLazyVirtualIndegreeCaching(   const unsigned* const __restrict__ nPtr,
-                                                                            const unsigned* const __restrict__ virtualRowPtrs,
-                                                                            const u32x2* const __restrict__ nonzeros,
-                                                                            const unsigned* const __restrict__ virtualToReal,
-                                                                            const unsigned* const __restrict__ realPtrs,
-                                                                            unsigned* const __restrict__ distances,
-                                                                            unsigned* const __restrict__ distancesNext,
-                                                                            unsigned* const __restrict__ frontier,
-                                                                            unsigned* const __restrict__ frontierInitialSize,
-                                                                            unsigned* const __restrict__ frontierNextSize,
-                                                                            const unsigned* const __restrict__ idtocache,
-                                                                            const unsigned* const __restrict__ cachetoid,
-                                                                            const unsigned* const __restrict__ noVerticesCached,
-                                                                            BellmanFordPerformance* const __restrict__ performance)
+    __global__ void integerBellmanFordFilteredLazyVirtualNotCoherent(   const unsigned* const __restrict__ nPtr,
+                                                                        const unsigned* const __restrict__ virtualRowPtrs,
+                                                                        const u32x2* const __restrict__ nonzeros,
+                                                                        const unsigned* const __restrict__ virtualToReal,
+                                                                        const unsigned* const __restrict__ realPtrs,
+                                                                        unsigned* const __restrict__ distances,
+                                                                        unsigned* const __restrict__ distancesNext,
+                                                                        unsigned* const __restrict__ frontier,
+                                                                        unsigned* const __restrict__ frontierInitialSize,
+                                                                        unsigned* const __restrict__ frontierNextSize,
+                                                                        BellmanFordPerformance* const __restrict__ performance)
     {
         auto grid = this_grid();
-        auto cluster = this_cluster();
         const unsigned threadID = blockIdx.x * blockDim.x + threadIdx.x;
         const unsigned noThreads = gridDim.x * blockDim.x;
 
@@ -448,71 +316,56 @@ namespace BellmanFordKernels
 
         unsigned n = *nPtr;
 
-        extern __shared__ unsigned smem[];
-
-        unsigned cacheSize = *noVerticesCached;
-        unsigned slotsPerBlock = (cacheSize + cluster.num_blocks() - 1) / cluster.num_blocks();
-
-        cache(smem, cluster, cachetoid, distancesNext, slotsPerBlock, cacheSize);
-        cluster.sync();
-
         unsigned currQueueSize = *frontierInitialSize;
+        #ifdef PROFILING
+        unsigned level = 0;
+        #endif
         while (currQueueSize != 0)
         {
+            #ifdef PROFILING
             if (threadID == 0)
             {
                 performance->levelTime[performance->noLevels] = getTime();
                 performance->numFrontiers[performance->noLevels] = currQueueSize;
                 ++performance->noLevels;
             }
+            unsigned relaxedCount = 0;
+            #endif
             for (unsigned i = warpID; i < currQueueSize; i += noWarps)
             {
                 unsigned uVirtual = frontier[i];
                 unsigned uReal = virtualToReal[uVirtual];
-                unsigned distanceU;
-                unsigned raw = idtocache[uReal];
-                if (isCached(raw))
-                {
-                    distanceU = *cacheSlotPtr(smem, cluster, slotsPerBlock, raw);
-                }
-                else
-                {
-                    distanceU = distancesNext[uReal];
-                }
+                unsigned distanceU = distances[uReal];
                 unsigned s = virtualRowPtrs[uVirtual];
                 unsigned e = virtualRowPtrs[uVirtual + 1];
                 for (unsigned ptr = s + laneID; ptr < e; ptr += virtualWarpSize)
                 {
                     u32x2 nonzero = nonzeros[ptr];
                     unsigned newDistance = distanceU + nonzero.y;
-                    unsigned raw = idtocache[nonzero.x];
-                    if (isCached(raw))
-                    {
-                        atomicMin(cacheSlotPtr(smem, cluster, slotsPerBlock, raw), newDistance);
-                    }
-                    else
-                    {
-                        atomicMin(distancesNext + nonzero.x, newDistance);
-                    }
+                    atomicMin(distancesNext + nonzero.x, newDistance);
+                    #ifdef PROFILING
+                    ++relaxedCount;
+                    #endif
                 }
             }
-            cluster.sync();
             if (threadID == 0)
             {
-                performance->cacheCost[performance->noLevels] = getTime();
                 *frontierNextSize = 0;
             }
-            flush(smem, cluster, cachetoid, distancesNext, slotsPerBlock, cacheSize);
+            #ifdef PROFILING
+            atomicAdd(performance->numRelaxations + level, relaxedCount);
+            #endif
             grid.sync();
-            cache(smem, cluster, cachetoid, distancesNext, slotsPerBlock, cacheSize);
+            #ifdef PROFILING
             if (threadID == 0)
             {
                 performance->lazyCost[performance->noLevels] = getTime();
             }
+            #endif
             for (unsigned i = threadID; i < n; i += noThreads)
             {
                 unsigned distanceCurr = distances[i];
-                unsigned distanceNext = distancesNext[i];
+                unsigned distanceNext = __ldcg(distancesNext + i);
                 if (distanceCurr != distanceNext)
                 {
                     distances[i] = distanceNext;
@@ -550,184 +403,191 @@ namespace BellmanFordKernels
             grid.sync();
             currQueueSize = *frontierNextSize;
             grid.sync();
+            #ifdef PROFILING
+            ++level;
+            #endif
         }
+        #ifdef PROFILING
         if (threadID == 0)
         {
             performance->levelTime[performance->noLevels] = getTime();
         }
+        #endif
     }
 
-    __global__ void integerBellmanFordFilteredLazyVirtualPartition( const unsigned* const __restrict__ nPtr,
-                                                                    const unsigned* const __restrict__ virtualNPtr,
-                                                                    const unsigned* const __restrict__ virtualRowPtrs,
-                                                                    const u32x2* const __restrict__ nonzeros,
-                                                                    const unsigned* const __restrict__ virtualToReal,
-                                                                    const unsigned* const __restrict__ realPtrs,
-                                                                    unsigned* const __restrict__ distances,
-                                                                    unsigned* const __restrict__ distancesNext,
-                                                                    unsigned* const __restrict__ frontiers,
-                                                                    unsigned* const __restrict__ frontierInitialSizes,
-                                                                    unsigned* const __restrict__ frontierNextSizes,
-                                                                    u32x2* const __restrict__ cutQueues,
-                                                                    unsigned* const __restrict__ cutQueueSizes,
-                                                                    const unsigned* const __restrict__ parts,
-                                                                    const unsigned* const __restrict__ partPtrs,
-                                                                    BellmanFordPerformance* const __restrict__ performance)
+    __global__ void integerBellmanFordFilteredLazyVirtualHybridCoherent(    const unsigned* const __restrict__ nPtr,
+                                                                            const unsigned* const __restrict__ virtualRowPtrs,
+                                                                            const u32x2* const __restrict__ nonzeros,
+                                                                            const unsigned* const __restrict__ virtualToReal,
+                                                                            const unsigned* const __restrict__ realPtrs,
+                                                                            unsigned* const __restrict__ distances,
+                                                                            unsigned* const __restrict__ distancesNext,
+                                                                            unsigned* const __restrict__ frontierCoherent,
+                                                                            unsigned* const __restrict__ frontierNotCoherent,
+                                                                            unsigned* const __restrict__ frontierInitialCoherentSize,
+                                                                            unsigned* const __restrict__ frontierInitialNotCoherentSize,
+                                                                            unsigned* const __restrict__ frontierNextCoherentSize,
+                                                                            unsigned* const __restrict__ frontierNextNotCoherentSize,
+                                                                            BellmanFordPerformance* const __restrict__ performance)
     {
         auto grid = this_grid();
-        auto cluster = this_cluster();
         const unsigned threadID = blockIdx.x * blockDim.x + threadIdx.x;
+        const unsigned noThreads = gridDim.x * blockDim.x;
 
         const unsigned virtualWarpSize = WARP_SIZE;
-        unsigned laneID = threadID % virtualWarpSize;
+        const unsigned noWarps = noThreads / virtualWarpSize;
+        const unsigned warpID = threadID / virtualWarpSize;
+        const unsigned laneID = threadID % virtualWarpSize;
 
         unsigned n = *nPtr;
-        unsigned virtualN = *virtualNPtr;
 
-        extern __shared__ unsigned smem[];
-
-        unsigned partID = blockIdx.x / cluster.num_blocks();
-        unsigned svertex = partPtrs[partID];
-        unsigned evertex = partPtrs[partID + 1];
-        unsigned totalCached = evertex - svertex;
-
-        unsigned slotsPerBlock = (totalCached + cluster.num_blocks() - 1) / cluster.num_blocks();
-        unsigned clusterThreadRank = cluster.block_rank() * blockDim.x + threadIdx.x;
-        unsigned clusterThreads = blockDim.x * cluster.num_blocks();
-        unsigned clusterWarpID = clusterThreadRank / virtualWarpSize;
-        unsigned noClusterWarps = clusterThreads / virtualWarpSize;
-
+        unsigned coherentQueueSize = __ldcs(frontierInitialCoherentSize);
+        unsigned notCoherentQueueSize = __ldcs(frontierInitialNotCoherentSize);
+        #ifdef PROFILING
+        unsigned level = 0;
+        #endif
+        while ((coherentQueueSize != 0) || (notCoherentQueueSize != 0))
         {
-            unsigned base = cluster.block_rank() * slotsPerBlock;
-            for (unsigned local = threadIdx.x; local < slotsPerBlock; local += blockDim.x)
-            {
-                if (base + local < totalCached)
-                {
-                    smem[local] = distancesNext[svertex + base + local];
-                }
-            }
-        }
-        cluster.sync();
-
-        unsigned noParts = gridDim.x / cluster.num_blocks();
-        unsigned currQueueSize = frontierInitialSizes[partID];
-        unsigned* const __restrict__ myFrontier = frontiers + partID * virtualN;
-        unsigned* const __restrict__ myFrontierSize = frontierNextSizes + partID;
-
-        unsigned totalQueueSize = 0;
-        for (unsigned p = 0; p < noParts; ++p)
-        {
-            totalQueueSize += frontierInitialSizes[p];
-        }
-        while (totalQueueSize != 0)
-        {
+            #ifdef PROFILING
             if (threadID == 0)
             {
                 performance->levelTime[performance->noLevels] = getTime();
-                performance->numFrontiers[performance->noLevels] = totalQueueSize;
+                performance->numFrontiers[performance->noLevels] = (coherentQueueSize + notCoherentQueueSize);
                 ++performance->noLevels;
             }
-            for (unsigned i = clusterWarpID; i < currQueueSize; i += noClusterWarps)
+            unsigned relaxedCount = 0;
+            #endif
+            for (unsigned i = warpID; i < notCoherentQueueSize; i += noWarps)
             {
-                unsigned uVirtual = myFrontier[i];
+                unsigned uVirtual = __ldcs(frontierNotCoherent + i);
                 unsigned uReal = virtualToReal[uVirtual];
-                unsigned uRelative = uReal - svertex;
-                unsigned distanceU = *cacheSlotPtr(smem, cluster, slotsPerBlock, uRelative);
+                unsigned distanceU = distances[uReal];
                 unsigned s = virtualRowPtrs[uVirtual];
                 unsigned e = virtualRowPtrs[uVirtual + 1];
                 for (unsigned ptr = s + laneID; ptr < e; ptr += virtualWarpSize)
                 {
                     u32x2 nonzero = nonzeros[ptr];
                     unsigned newDistance = distanceU + nonzero.y;
-                    unsigned part = parts[nonzero.x];
-                    if (part != partID)
-                    {
-                        unsigned old = atomicAdd(cutQueueSizes + part, 1);
-                        u32x2 push = {nonzero.x, newDistance};
-                        cutQueues[part * n + old] = push;
-                    }
-                    else
-                    {
-                        unsigned relative = nonzero.x - svertex;
-                        unsigned* slot = cacheSlotPtr(smem, cluster, slotsPerBlock, relative);
-                        atomicMin(slot, newDistance);
-                    }
+                    atomicMin(distancesNext + nonzero.x, newDistance);
+                    #ifdef PROFILING
+                    ++relaxedCount;
+                    #endif
                 }
             }
-            if (clusterThreadRank == 0)
+            for (unsigned i = warpID; i < coherentQueueSize; i += noWarps)
             {
-                *myFrontierSize = 0;
+                unsigned uVirtual = __ldcs(frontierCoherent + i);
+                unsigned uReal = virtualToReal[uVirtual];
+                unsigned distanceU = __ldcg(distancesNext + uReal);
+                unsigned s = virtualRowPtrs[uVirtual];
+                unsigned e = virtualRowPtrs[uVirtual + 1];
+                for (unsigned ptr = s + laneID; ptr < e; ptr += virtualWarpSize)
+                {
+                    u32x2 nonzero = nonzeros[ptr];
+                    unsigned newDistance = distanceU + nonzero.y;
+                    atomicMin(distancesNext + nonzero.x, newDistance);
+                    #ifdef PROFILING
+                    ++relaxedCount;
+                    #endif
+                }
             }
+            if (threadID == 0)
+            {
+                *frontierNextCoherentSize = 0;
+                *frontierNextNotCoherentSize = 0;
+            }
+            #ifdef PROFILING
+            atomicAdd(performance->numRelaxations + level, relaxedCount);
+            #endif
             grid.sync();
+            #ifdef PROFILING
             if (threadID == 0)
             {
                 performance->lazyCost[performance->noLevels] = getTime();
             }
-            unsigned cutSize = cutQueueSizes[partID];
-            for (unsigned idx = clusterThreadRank; idx < cutSize; idx += clusterThreads)
+            #endif
+            for (unsigned i = threadID; i < n; i += noThreads)
             {
-                u32x2 pop = cutQueues[partID * n + idx];
-                unsigned relative = pop.x - svertex;
-                unsigned* slot = cacheSlotPtr(smem, cluster, slotsPerBlock, relative);
-                atomicMin(slot, pop.y);
-            }
-            grid.sync();
-            if (clusterThreadRank == 0)
-            {
-                cutQueueSizes[partID] = 0;
-            }
-            for (unsigned idx = clusterThreadRank; idx < totalCached; idx += clusterThreads)
-            {
-                unsigned vertex = svertex + idx;
-                unsigned distanceCurr = distances[vertex];
-                unsigned distanceNext = *cacheSlotPtr(smem, cluster, slotsPerBlock, idx);
-
+                unsigned distanceCurr = __ldcg(distances + i);
+                unsigned distanceNext = __ldcg(distancesNext + i);
                 if (distanceCurr != distanceNext)
                 {
-                    distances[vertex] = distanceNext;
+                    distances[i] = distanceNext;
 
-                    unsigned start = realPtrs[vertex];
-                    unsigned end = realPtrs[vertex + 1];
+                    unsigned start = realPtrs[i];
+                    u8 coherent = (start >> 31);
+                    unsigned end = realPtrs[i + 1];
+                    start &= (0x7FFFFFFF);
+                    end &= (0x7FFFFFFF);
                     unsigned scan = end - start;
                     if (scan)
                     {
-                        auto coalesced = coalesced_threads();
-
-                        for (unsigned stride = 1; stride < coalesced.size(); stride <<= 1)
+                        if (coherent)
                         {
-                            unsigned from = coalesced.shfl_up(scan, stride);
-                            if (coalesced.thread_rank() >= stride)
+                            auto coalesced = coalesced_threads();
+
+                            for (unsigned stride = 1; stride < coalesced.size(); stride <<= 1)
                             {
-                                scan += from;
+                                unsigned from = coalesced.shfl_up(scan, stride);
+                                if (coalesced.thread_rank() >= stride)
+                                {
+                                    scan += from;
+                                }
+                            }
+                            
+                            unsigned base = 0;
+                            if (coalesced.thread_rank() == coalesced.size() - 1)
+                            {
+                                base = atomicAdd(frontierNextCoherentSize, scan);
+                            }
+                            base = coalesced.shfl(base, coalesced.size() - 1);
+                            
+                            for (unsigned vid = start; vid < end; ++vid)
+                            {
+                                frontierCoherent[base + --scan] = vid;
                             }
                         }
-
-                        unsigned base = 0;
-                        if (coalesced.thread_rank() == coalesced.size() - 1)
+                        else
                         {
-                            base = atomicAdd(myFrontierSize, scan);
-                        }
-                        base = coalesced.shfl(base, coalesced.size() - 1);
+                            auto coalesced = coalesced_threads();
 
-                        for (unsigned vid = start; vid < end; ++vid)
-                        {
-                            myFrontier[base + --scan] = vid;
+                            for (unsigned stride = 1; stride < coalesced.size(); stride <<= 1)
+                            {
+                                unsigned from = coalesced.shfl_up(scan, stride);
+                                if (coalesced.thread_rank() >= stride)
+                                {
+                                    scan += from;
+                                }
+                            }
+                            
+                            unsigned base = 0;
+                            if (coalesced.thread_rank() == coalesced.size() - 1)
+                            {
+                                base = atomicAdd(frontierNextNotCoherentSize, scan);
+                            }
+                            base = coalesced.shfl(base, coalesced.size() - 1);
+                            
+                            for (unsigned vid = start; vid < end; ++vid)
+                            {
+                                frontierNotCoherent[base + --scan] = vid;
+                            }
                         }
                     }
                 }
             }
             grid.sync();
-            currQueueSize = *myFrontierSize;
-            totalQueueSize = 0;
-            for (unsigned p = 0; p < noParts; ++p)
-            {
-                totalQueueSize += frontierNextSizes[p];
-            }
+            coherentQueueSize = __ldcs(frontierNextCoherentSize);
+            notCoherentQueueSize = __ldcs(frontierNextNotCoherentSize);
             grid.sync();
+            #ifdef PROFILING
+            ++level;
+            #endif
         }
+        #ifdef PROFILING
         if (threadID == 0)
         {
             performance->levelTime[performance->noLevels] = getTime();
         }
+        #endif
     }
 };

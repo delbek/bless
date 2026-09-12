@@ -11,10 +11,6 @@
 #include <numeric>
 #include <stdexcept>
 
-// metis
-#include <metis.h>
-// metis
-
 template <class T>
 class CSR
 {
@@ -51,10 +47,8 @@ public:
 	// for virtual graph
 
 	std::vector<std::pair<unsigned, unsigned>> computeIndegrees();
-	void cacheVertices(unsigned cacheSize, unsigned*& idtocache, unsigned*& cachetoid);
 
-	unsigned* partition(unsigned noParts);
-	unsigned* partitionOrderWithDegreeSort(unsigned*& parts, unsigned noParts, bool ascending = true);
+	void markCoherentVertices();
 
 	void createDirectedWeightedGraph(const std::string& filename);
 
@@ -443,6 +437,37 @@ void CSR<T>::createVirtualGraph(unsigned maxDegree)
 }
 
 template <class T>
+void CSR<T>::markCoherentVertices()
+{
+	if (m_RealPtrs == nullptr)
+	{
+		throw std::runtime_error("Virtual graph must be created before coherent vertices are marked.\n");
+	}
+	auto indegrees = this->computeIndegrees();
+
+	double mean = 0;
+	for (unsigned i = 0; i < m_N; ++i)
+	{
+		mean += indegrees[i].second;
+	}
+	mean /= m_N;
+
+	double indegreeHubThreshold = mean;
+	unsigned markedCoherent = 0;
+	for (unsigned i = 0; i < m_N; ++i)
+	{
+		if (indegrees[i].second > indegreeHubThreshold)
+		{
+			++markedCoherent;
+			m_RealPtrs[i] |= (1u << 31);
+		}
+	}
+
+	std::cout << "No vertices with coherent read: " << markedCoherent << std::endl;
+	std::cout << "No vertices with not-coherent read: " << m_N - markedCoherent << std::endl;
+}
+
+template <class T>
 std::vector<std::pair<unsigned, unsigned>> CSR<T>::computeIndegrees()
 {
 	std::vector<std::pair<unsigned, unsigned>> indegrees(m_N);
@@ -461,123 +486,6 @@ std::vector<std::pair<unsigned, unsigned>> CSR<T>::computeIndegrees()
 	}
 	
 	return indegrees;
-}
-
-template <class T>
-void CSR<T>::cacheVertices(unsigned cacheSize, unsigned*& idtocache, unsigned*& cachetoid)
-{
-	auto indegrees = std::move(this->computeIndegrees());
-
-	std::sort(indegrees.begin(), indegrees.end(), [&](const auto& a, const auto& b)
-	{
-		return (a.second > b.second);
-	});
-
-	idtocache = new unsigned[m_N];
-	cachetoid = new unsigned[cacheSize];
-	for (unsigned i = 0; i < cacheSize; ++i)
-	{
-		idtocache[indegrees[i].first] = i;
-		cachetoid[i] = indegrees[i].first;
-	}
-	for (unsigned i = cacheSize; i < m_N; ++i)
-	{
-		unsigned encoded = 0;
-		encoded |= (1u << 31);
-		idtocache[indegrees[i].first] = encoded;
-	}
-}
-
-template <class T>
-unsigned* CSR<T>::partition(unsigned noParts)
-{
-	idx_t nvtxs = static_cast<idx_t>(m_N);
-	idx_t ncon = 1;
-
-	std::vector<idx_t> xadj(m_N + 1);
-	for (unsigned i = 0; i <= m_N; ++i)
-	{
-		xadj[i] = static_cast<idx_t>(m_RowPtrs[i]);
-	}
-
-	std::vector<idx_t> adjncy(m_NNZ);
-	for (unsigned i = 0; i < m_NNZ; ++i)
-	{
-		adjncy[i] = static_cast<idx_t>(m_Cols[i]);
-	}
-
-	idx_t nparts = static_cast<idx_t>(noParts);
-
-	idx_t options[METIS_NOPTIONS];
-	METIS_SetDefaultOptions(options);
-	options[METIS_OPTION_OBJTYPE] = METIS_OBJTYPE_CUT;
-
-	idx_t edgecut = 0;
-	std::vector<idx_t> part(m_N);
-
-	int status = METIS_PartGraphKway(&nvtxs, &ncon, xadj.data(), adjncy.data(),
-		nullptr, nullptr, nullptr, &nparts, nullptr, nullptr, options, &edgecut, part.data());
-
-	if (status != METIS_OK)
-	{
-		throw std::runtime_error("METIS partitioning failed.");
-	}
-
-	std::cout << "METIS edge cut: " << edgecut << std::endl;
-
-	unsigned* result = new unsigned[m_N];
-	for (unsigned i = 0; i < m_N; ++i)
-	{
-		result[i] = static_cast<unsigned>(part[i]);
-	}
-
-	return result;
-}
-
-template <class T>
-unsigned* CSR<T>::partitionOrderWithDegreeSort(unsigned*& parts, unsigned noParts, bool ascending)
-{
-	std::vector<unsigned> partPtrs(noParts + 1, 0);
-	for (unsigned i = 0; i < m_N; ++i)
-	{
-		++partPtrs[parts[i] + 1];
-	}
-	for (unsigned i = 0; i < noParts; ++i)
-	{
-		partPtrs[i + 1] += partPtrs[i];
-	}
-
-	std::vector<unsigned> cursor(partPtrs.begin(), partPtrs.end() - 1);
-	std::vector<std::pair<unsigned, unsigned>> permutation(m_N); // new -> old
-	for (unsigned i = 0; i < m_N; ++i)
-	{
-		unsigned slot = cursor[parts[i]]++;
-		permutation[slot] = {i, m_RowPtrs[i + 1] - m_RowPtrs[i]};
-	}
-
-	for (unsigned p = 0; p < noParts; ++p)
-	{
-		std::sort(permutation.begin() + partPtrs[p], permutation.begin() + partPtrs[p + 1], [&](const auto& a, const auto& b)
-		{
-			return ascending ? (a.second < b.second) : (a.second > b.second);
-		});
-	}
-
-	unsigned* newParts = new unsigned[m_N];
-	unsigned* inversePermutation = new unsigned[m_N];
-
-	for (unsigned slot = 0; slot < m_N; ++slot)
-	{
-		inversePermutation[permutation[slot].first] = slot;
-		newParts[slot] = parts[permutation[slot].first];
-	}
-
-	delete[] parts;
-	parts = newParts;
-	
-	applyPermutation(inversePermutation);
-
-	return inversePermutation;
 }
 
 template <class T>

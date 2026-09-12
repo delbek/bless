@@ -89,12 +89,12 @@ void Benchmark::test()
     SuiteSparseDownloader::MatrixFilter filter;
 
     filter.names = {
-        //"webbase-2001.mtx_weighted",
-        "GAP-twitter",
-        "GAP-kron",
-        "com-Friendster.mtx_weighted"
-        //"GAP-web",
-        //"it-2004.mtx_weighted",
+        //"webbase-2001.mtx_weighted"
+        "GAP-twitter"
+        //"GAP-kron"
+        //"com-Friendster.mtx_weighted"
+        //"GAP-web"
+        //"it-2004.mtx_weighted"
         //"GAP-urand"
     };
 
@@ -170,12 +170,6 @@ double Benchmark::run(const Matrix& matrix)
     unsigned* inverse = csr->degreeOrder();
     csr->sortAdjById();
 
-    /*
-    unsigned noParts = 7;
-    unsigned* parts = csr->partition(noParts);
-    unsigned* inverse = csr->partitionOrderWithDegreeSort(parts, noParts);
-    */
-
     unsigned source = inverse[5000];
 
     csr->createVirtualGraph(128);
@@ -184,44 +178,38 @@ double Benchmark::run(const Matrix& matrix)
     DeltaStepping ds(csr);
 
     std::cout << "------------------------------------------" << std::endl;
+    
     auto filtered = bf.bellmanFordIntFiltered(source);
     std::cout << "Filtered: " << filtered.time * 1000 << " milliseconds." << std::endl;
 
     std::cout << "------------------------------------------" << std::endl;
-    auto filteredLazy = bf.bellmanFordIntFilteredLazy(source);
-    std::cout << "Filtered Lazy: " << filteredLazy.time * 1000 << " milliseconds." << std::endl;
+    auto filteredLazyVirtualFullCoherent = bf.bellmanFordIntFilteredLazyVirtualFullCoherent(source);
+    std::cout << "Filtered Lazy Virtual (Full Coherent): " << filteredLazyVirtualFullCoherent.time * 1000 << " milliseconds." << std::endl;
 
     std::cout << "------------------------------------------" << std::endl;
-    auto filteredLazyVirtual = bf.bellmanFordIntFilteredLazyVirtual(source);
-    std::cout << "Filtered Lazy Virtual: " << filteredLazyVirtual.time * 1000 << " milliseconds." << std::endl;
+    auto filteredLazyVirtualNotCoherent = bf.bellmanFordIntFilteredLazyVirtualNotCoherent(source);
+    std::cout << "Filtered Lazy Virtual (Not Coherent): " << filteredLazyVirtualNotCoherent.time * 1000 << " milliseconds." << std::endl;
 
-    /*
+    csr->markCoherentVertices();
     std::cout << "------------------------------------------" << std::endl;
-    auto filteredLazyVirtualIndegreeCaching = bf.bellmanFordIntFilteredLazyVirtualIndegreeCaching(source);
-    std::cout << "Filtered Lazy Virtual Indegree Caching: " << filteredLazyVirtualIndegreeCaching.time * 1000 << " milliseconds." << std::endl;
-
-    std::cout << "------------------------------------------" << std::endl;
-    auto filteredLazyVirtualPartition = bf.bellmanFordIntFilteredLazyVirtualPartition(source, noParts, parts);
-    std::cout << "Filtered Lazy Virtual Partition: " << filteredLazyVirtualPartition.time * 1000 << " milliseconds." << std::endl;
+    auto filteredLazyVirtualHybridCoherent = bf.bellmanFordIntFilteredLazyVirtualHybridCoherent(source);
+    std::cout << "Filtered Lazy Virtual (Hybrid Coherent): " << filteredLazyVirtualHybridCoherent.time * 1000 << " milliseconds." << std::endl;
 
     std::cout << "------------------------------------------" << std::endl;
     auto nearFar = ds.nearFar(source);
     std::cout << "Near Far: " << nearFar.time * 1000 << " milliseconds." << std::endl;
-    */
 
     std::cout << "------------------------------------------" << std::endl;
 
-    verifyCorrectness(csr->getN(), filteredLazy.distances, filteredLazyVirtual.distances);
-    /*
-    verifyCorrectness(csr->getN(), filteredLazy.distances, filteredLazyVirtualIndegreeCaching.distances);
-    verifyCorrectness(csr->getN(), filteredLazy.distances, filteredLazyVirtualPartition.distances);
-    verifyCorrectness(csr->getN(), filteredLazy.distances, nearFar.distances);
-    */
+    verifyCorrectness(csr->getN(), filtered.distances, filteredLazyVirtualFullCoherent.distances);
+    verifyCorrectness(csr->getN(), filtered.distances, filteredLazyVirtualNotCoherent.distances);
+    verifyCorrectness(csr->getN(), filtered.distances, filteredLazyVirtualHybridCoherent.distances);
+    verifyCorrectness(csr->getN(), filtered.distances, nearFar.distances);
 
     unsigned visited = 0;
     for (unsigned i = 0; i < csr->getN(); ++i)
     {
-        if (filteredLazy.distances[i] != UNSIGNED_MAX)
+        if (filtered.distances[i] != UNSIGNED_MAX)
         {
             ++visited;
         }
@@ -229,16 +217,12 @@ double Benchmark::run(const Matrix& matrix)
     std::cout << "Total visited: " << visited << std::endl;
 
     delete csr;
-    //delete[] parts;
     
     delete[] filtered.distances;
-    delete[] filteredLazy.distances;
-    delete[] filteredLazyVirtual.distances;
-    /*
-    delete[] filteredLazyVirtualIndegreeCaching.distances;
-    delete[] filteredLazyVirtualPartition.distances;
+    delete[] filteredLazyVirtualFullCoherent.distances;
+    delete[] filteredLazyVirtualNotCoherent.distances;
+    delete[] filteredLazyVirtualHybridCoherent.distances;
     delete[] nearFar.distances;
-    */
 
     return 0;
 }

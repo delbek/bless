@@ -3,7 +3,7 @@
 int main(int argc, char** argv)
 {
     Benchmark benchmark;
-    benchmark.test();
+    benchmark.main();
 
     return 0;
 }
