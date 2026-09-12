@@ -81,13 +81,13 @@ namespace BellmanFordKernels
     }
     
     __global__ void integerBellmanFordFiltered( const unsigned* const __restrict__ rowPtrs,
-                                            const unsigned* const __restrict__ cols,
-                                            const unsigned* const __restrict__ vals,
-                                            unsigned long long* const __restrict__ distances,
-                                            unsigned* __restrict__ frontier,
-                                            unsigned* __restrict__ frontierNext,
-                                            unsigned* const __restrict__ frontierNextSize,
-                                            BellmanFordPerformance* const __restrict__ performance)
+                                                const unsigned* const __restrict__ cols,
+                                                const unsigned* const __restrict__ vals,
+                                                unsigned long long* const __restrict__ distances,
+                                                unsigned* __restrict__ frontier,
+                                                unsigned* __restrict__ frontierNext,
+                                                unsigned* const __restrict__ frontierNextSize,
+                                                BellmanFordPerformance* const __restrict__ performance)
     {
         auto grid = this_grid();
         const unsigned threadID = blockIdx.x * blockDim.x + threadIdx.x;
@@ -415,20 +415,20 @@ namespace BellmanFordKernels
         #endif
     }
 
-    __global__ void integerBellmanFordFilteredLazyVirtualHybridCoherent(    const unsigned* const __restrict__ nPtr,
-                                                                            const unsigned* const __restrict__ virtualRowPtrs,
-                                                                            const u32x2* const __restrict__ nonzeros,
-                                                                            const unsigned* const __restrict__ virtualToReal,
-                                                                            const unsigned* const __restrict__ realPtrs,
-                                                                            unsigned* const __restrict__ distances,
-                                                                            unsigned* const __restrict__ distancesNext,
-                                                                            unsigned* const __restrict__ frontierCoherent,
-                                                                            unsigned* const __restrict__ frontierNotCoherent,
-                                                                            unsigned* const __restrict__ frontierInitialCoherentSize,
-                                                                            unsigned* const __restrict__ frontierInitialNotCoherentSize,
-                                                                            unsigned* const __restrict__ frontierNextCoherentSize,
-                                                                            unsigned* const __restrict__ frontierNextNotCoherentSize,
-                                                                            BellmanFordPerformance* const __restrict__ performance)
+    __global__ void integerBellmanFordFilteredLazyVirtualHybridCoherent(const unsigned* const __restrict__ nPtr,
+                                                                        const unsigned* const __restrict__ virtualRowPtrs,
+                                                                        const u32x2* const __restrict__ nonzeros,
+                                                                        const unsigned* const __restrict__ virtualToReal,
+                                                                        const unsigned* const __restrict__ realPtrs,
+                                                                        unsigned* const __restrict__ distances,
+                                                                        unsigned* const __restrict__ distancesNext,
+                                                                        unsigned* const __restrict__ frontierCoherent,
+                                                                        unsigned* const __restrict__ frontierNotCoherent,
+                                                                        unsigned* const __restrict__ frontierInitialCoherentSize,
+                                                                        unsigned* const __restrict__ frontierInitialNotCoherentSize,
+                                                                        unsigned* const __restrict__ frontierNextCoherentSize,
+                                                                        unsigned* const __restrict__ frontierNextNotCoherentSize,
+                                                                        BellmanFordPerformance* const __restrict__ performance)
     {
         auto grid = this_grid();
         const unsigned threadID = blockIdx.x * blockDim.x + threadIdx.x;
