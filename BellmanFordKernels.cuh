@@ -27,6 +27,8 @@ namespace BellmanFordKernels
         gpuErrchk(cudaMalloc(&d_LazyCost, sizeof(unsigned long long) * n))
         gpuErrchk(cudaMalloc(&d_CacheCost, sizeof(unsigned long long) * n))
 
+        gpuErrchk(cudaMemset(d_NumRelaxations, 0, sizeof(unsigned) * n))
+
         BellmanFordKernels::BellmanFordPerformance performance;
         performance.noLevels = 0;
         performance.numFrontiers = d_NumFrontiers;
@@ -208,7 +210,8 @@ namespace BellmanFordKernels
                 for (unsigned ptr = s + laneID; ptr < e; ptr += virtualWarpSize) // tail divergence could be significant
                 {
                     u32x2 nonzero = nonzeros[ptr];
-                    unsigned newDistance = distanceU + nonzero.y;
+                    unsigned newDistance = distanceU;
+                    newDistance += nonzero.y;
                     #ifdef TEST
                     unsigned oldDistance = __ldcg(distancesNext + nonzero.x);
                     if (newDistance < oldDistance) // why does this version give 2x speedup
@@ -341,7 +344,8 @@ namespace BellmanFordKernels
                 for (unsigned ptr = s + laneID; ptr < e; ptr += virtualWarpSize)
                 {
                     u32x2 nonzero = nonzeros[ptr];
-                    unsigned newDistance = distanceU + nonzero.y;
+                    unsigned newDistance = distanceU;
+                    newDistance += nonzero.y;
                     atomicMin(distancesNext + nonzero.x, newDistance);
                     #ifdef PROFILING
                     ++relaxedCount;
@@ -467,7 +471,8 @@ namespace BellmanFordKernels
                 for (unsigned ptr = s + laneID; ptr < e; ptr += virtualWarpSize)
                 {
                     u32x2 nonzero = nonzeros[ptr];
-                    unsigned newDistance = distanceU + nonzero.y;
+                    unsigned newDistance = distanceU;
+                    newDistance += nonzero.y;
                     atomicMin(distancesNext + nonzero.x, newDistance);
                     #ifdef PROFILING
                     ++relaxedCount;
@@ -484,7 +489,8 @@ namespace BellmanFordKernels
                 for (unsigned ptr = s + laneID; ptr < e; ptr += virtualWarpSize)
                 {
                     u32x2 nonzero = nonzeros[ptr];
-                    unsigned newDistance = distanceU + nonzero.y;
+                    unsigned newDistance = distanceU;
+                    newDistance += nonzero.y;
                     atomicMin(distancesNext + nonzero.x, newDistance);
                     #ifdef PROFILING
                     ++relaxedCount;

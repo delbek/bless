@@ -196,26 +196,27 @@ void CSR<T>::constructFromBinary(std::string filename)
 template <class T>
 unsigned* CSR<T>::degreeOrder(bool ascending)
 {
-	std::vector<std::pair<unsigned, unsigned>> degrees(m_N);
-
+	unsigned* permutation = new unsigned[m_N];
 	for (unsigned i = 0; i < m_N; ++i)
 	{
-		degrees[i].first = i;
-		degrees[i].second = m_RowPtrs[i + 1] - m_RowPtrs[i];
+		permutation[i] = i;
 	}
-	std::sort(degrees.begin(), degrees.end(), [&](const auto& a, const auto& b)
+
+	std::sort(permutation, permutation + m_N, [&](const auto& a, const auto& b)
 	{
-		return ascending ? (a.second < b.second) : (a.second > b.second);
+		unsigned aDegree = (m_RowPtrs[a + 1] - m_RowPtrs[a]);
+		unsigned bDegree = (m_RowPtrs[b + 1] - m_RowPtrs[b]);
+		return ascending ? (aDegree < bDegree) : (aDegree > bDegree);
 	});
 
 	unsigned* inversePermutation = new unsigned[m_N];
-
 	for (unsigned i = 0; i < m_N; ++i)
 	{
-		inversePermutation[degrees[i].first] = i;
+		inversePermutation[permutation[i]] = i;
 	}
 	applyPermutation(inversePermutation);
 
+	delete[] permutation;
 	return inversePermutation;
 }
 
@@ -441,7 +442,7 @@ void CSR<T>::markCoherentVertices()
 {
 	if (m_RealPtrs == nullptr)
 	{
-		throw std::runtime_error("Virtual graph must be created before coherent vertices are marked.\n");
+		throw std::runtime_error("Virtual graph must be created before coherent vertices can be marked.\n");
 	}
 	auto indegrees = this->computeIndegrees();
 

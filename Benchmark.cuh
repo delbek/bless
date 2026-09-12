@@ -190,8 +190,8 @@ double Benchmark::run(const Matrix& matrix)
     auto filteredLazyVirtualNotCoherent = bf.bellmanFordIntFilteredLazyVirtualNotCoherent(source);
     std::cout << "Filtered Lazy Virtual (Not Coherent): " << filteredLazyVirtualNotCoherent.time * 1000 << " milliseconds." << std::endl;
 
-    csr->markCoherentVertices();
     std::cout << "------------------------------------------" << std::endl;
+    csr->markCoherentVertices();
     auto filteredLazyVirtualHybridCoherent = bf.bellmanFordIntFilteredLazyVirtualHybridCoherent(source);
     std::cout << "Filtered Lazy Virtual (Hybrid Coherent): " << filteredLazyVirtualHybridCoherent.time * 1000 << " milliseconds." << std::endl;
 
