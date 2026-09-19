@@ -89,13 +89,13 @@ void Benchmark::test()
     SuiteSparseDownloader::MatrixFilter filter;
 
     filter.names = {
-        //"webbase-2001.mtx_weighted"
-        "GAP-twitter"
-        //"GAP-kron"
-        //"com-Friendster.mtx_weighted"
-        //"GAP-web"
-        //"it-2004.mtx_weighted"
-        //"GAP-urand"
+        "webbase-2001.mtx_weighted",
+        "GAP-twitter",
+        "GAP-kron",
+        "com-Friendster.mtx_weighted",
+        "GAP-web",
+        "it-2004.mtx_weighted",
+        "GAP-urand"
     };
 
     std::vector<SuiteSparseDownloader::MatrixInfo> matrices;
@@ -167,24 +167,56 @@ double Benchmark::run(const Matrix& matrix)
     
     //csr->createDirectedWeightedGraph(matrix.filename + "_weighted.mtx");
 
-    unsigned* inverse = csr->degreeOrder();
-    csr->sortAdjById();
-
+    unsigned* inverse = csr->indegreeOrder();
     unsigned source = inverse[5000];
+    csr->sortAdjById();
 
     csr->createVirtualGraph(128);
 
     BellmanFord bf(csr);
     DeltaStepping ds(csr);
+ 
+    /*
+    unsigned k = 1024;
+    std::cout << "No landmark vertices: " << k << std::endl;
+    */
 
+    /*
+    double preprocessing = omp_get_wtime();
+    unsigned* vertices = csr->findLandmarkVerticesCovering(k);
+    unsigned* landmarks = bf.bellmanFordIntFilteredLazyVirtualFullCoherentAPSPSubgraph(vertices, k);
+    csr->addShortcutEdges(landmarks, vertices, k);
+    delete[] inverse;
+    inverse = csr->indegreeOrder();
+    source = inverse[source];
+    csr->sortAdjById();
+    csr->createVirtualGraph(128);
+    delete[] vertices;
+    delete[] landmarks;
+    std::cout << "Preprocessing took: " << omp_get_wtime() - preprocessing << " seconds." << std::endl;
+    */
+
+    /*
+    double preprocessing = omp_get_wtime();
+    unsigned* vertices = csr->findLandmarkVerticesCovering(k);
+    std::cout << "Preprocessing took: " << omp_get_wtime() - preprocessing << " seconds." << std::endl;
     std::cout << "------------------------------------------" << std::endl;
+    auto filteredLandmark = bf.bellmanFordIntFilteredLazyVirtualFullCoherentLandmark(source, vertices, k);
+    std::cout << "Filtered Lazy Virtual (Full Coherent) Landmark: " << filteredLandmark.time * 1000 << " milliseconds." << std::endl;
+    delete[] vertices;
+    */
     
+    std::cout << "------------------------------------------" << std::endl;
     auto filtered = bf.bellmanFordIntFiltered(source);
     std::cout << "Filtered: " << filtered.time * 1000 << " milliseconds." << std::endl;
 
     std::cout << "------------------------------------------" << std::endl;
     auto filteredLazyVirtualFullCoherent = bf.bellmanFordIntFilteredLazyVirtualFullCoherent(source);
     std::cout << "Filtered Lazy Virtual (Full Coherent): " << filteredLazyVirtualFullCoherent.time * 1000 << " milliseconds." << std::endl;
+
+    std::cout << "------------------------------------------" << std::endl;
+    auto filteredLazyVirtualFullCoherentSkipperPersisting = bf.bellmanFordIntFilteredLazyVirtualFullCoherentSkipperPersisting(source);
+    std::cout << "Filtered Lazy Virtual (Full Coherent) Skipper Persisting: " << filteredLazyVirtualFullCoherentSkipperPersisting.time * 1000 << " milliseconds." << std::endl;
 
     std::cout << "------------------------------------------" << std::endl;
     auto filteredLazyVirtualNotCoherent = bf.bellmanFordIntFilteredLazyVirtualNotCoherent(source);
@@ -201,7 +233,9 @@ double Benchmark::run(const Matrix& matrix)
 
     std::cout << "------------------------------------------" << std::endl;
 
+    //verifyCorrectness(csr->getN(), filtered.distances, filteredLandmark.distances);
     verifyCorrectness(csr->getN(), filtered.distances, filteredLazyVirtualFullCoherent.distances);
+    verifyCorrectness(csr->getN(), filtered.distances, filteredLazyVirtualFullCoherentSkipperPersisting.distances);
     verifyCorrectness(csr->getN(), filtered.distances, filteredLazyVirtualNotCoherent.distances);
     verifyCorrectness(csr->getN(), filtered.distances, filteredLazyVirtualHybridCoherent.distances);
     verifyCorrectness(csr->getN(), filtered.distances, nearFar.distances);
@@ -217,9 +251,12 @@ double Benchmark::run(const Matrix& matrix)
     std::cout << "Total visited: " << visited << std::endl;
 
     delete csr;
+    delete[] inverse;
     
     delete[] filtered.distances;
+    //delete[] filteredLandmark.distances;
     delete[] filteredLazyVirtualFullCoherent.distances;
+    delete[] filteredLazyVirtualFullCoherentSkipperPersisting.distances;
     delete[] filteredLazyVirtualNotCoherent.distances;
     delete[] filteredLazyVirtualHybridCoherent.distances;
     delete[] nearFar.distances;

@@ -10,6 +10,7 @@
 #include <unordered_set>
 #include <numeric>
 #include <stdexcept>
+#include <queue>
 
 template <class T>
 class CSR
@@ -32,11 +33,15 @@ public:
 	[[nodiscard]] inline unsigned*& getCols() {return m_Cols;}
     [[nodiscard]] inline T*& getVals() {return m_Vals;}
 
-	unsigned* degreeOrder(bool ascending = true);
+	unsigned* outdegreeOrder(bool ascending = true);
+	unsigned* indegreeOrder(bool ascending = true);
 	void sortAdjByWeight(bool ascending = true);
 	void sortAdjById(bool ascending = true);
 	void sortAdjByIndegree(bool ascending = true);
 	unsigned* deltaOffsets(unsigned delta);
+	unsigned findPseudoPeripheralNode(unsigned noTrials, unsigned startNode);
+	unsigned* rcm();
+	std::vector<std::pair<unsigned, unsigned>> computeIndegrees();
 
 	// for virtual graph
 	[[nodiscard]] inline unsigned& getVirtualN() {return m_VirtualN;}
@@ -46,7 +51,8 @@ public:
 	void createVirtualGraph(unsigned maxDegree);
 	// for virtual graph
 
-	std::vector<std::pair<unsigned, unsigned>> computeIndegrees();
+	unsigned* findLandmarkVerticesCovering(unsigned k);
+	void addShortcutEdges(T* landmarks, unsigned* vertices, unsigned k);
 
 	void markCoherentVertices();
 
@@ -191,10 +197,14 @@ void CSR<T>::constructFromBinary(std::string filename)
     in.read(reinterpret_cast<char*>(m_Vals), (sizeof(T) * m_NNZ));
 
     in.close();
+
+	m_VirtualRowPtrs = nullptr;
+	m_VirtualToReal = nullptr;
+	m_RealPtrs = nullptr;
 }
 
 template <class T>
-unsigned* CSR<T>::degreeOrder(bool ascending)
+unsigned* CSR<T>::outdegreeOrder(bool ascending)
 {
 	unsigned* permutation = new unsigned[m_N];
 	for (unsigned i = 0; i < m_N; ++i)
@@ -217,6 +227,27 @@ unsigned* CSR<T>::degreeOrder(bool ascending)
 	applyPermutation(inversePermutation);
 
 	delete[] permutation;
+	return inversePermutation;
+}
+
+template <class T>
+unsigned* CSR<T>::indegreeOrder(bool ascending)
+{
+	auto indegrees = std::move(this->computeIndegrees());
+
+	unsigned* inversePermutation = new unsigned[m_N];
+
+	std::sort(indegrees.begin(), indegrees.end(), [&](const auto& a, const auto& b)
+	{
+		return ascending ? (a.second < b.second) : (a.second > b.second);
+	});
+
+	for (unsigned i = 0; i < m_N; ++i)
+	{
+		inversePermutation[indegrees[i].first] = i;
+	}
+	applyPermutation(inversePermutation);
+
 	return inversePermutation;
 }
 
@@ -392,6 +423,13 @@ unsigned* CSR<T>::deltaOffsets(unsigned delta)
 template <class T>
 void CSR<T>::createVirtualGraph(unsigned maxDegree)
 {
+	if (m_VirtualRowPtrs != nullptr)
+	{
+		delete[] m_VirtualRowPtrs;
+		delete[] m_VirtualToReal;
+		delete[] m_RealPtrs;
+	}
+
 	m_VirtualN = 0;
 	for (unsigned i = 0; i < m_N; ++i)
 	{
@@ -438,13 +476,266 @@ void CSR<T>::createVirtualGraph(unsigned maxDegree)
 }
 
 template <class T>
+unsigned CSR<T>::findPseudoPeripheralNode(unsigned noTrials, unsigned startNode)
+{
+	unsigned* visited = new unsigned[m_N];
+	std::fill(visited, visited + m_N, 0);
+	
+	unsigned* q = new unsigned[m_N];
+
+	unsigned maxLevel = 0;
+	unsigned trial = 0;
+	unsigned marker = 1;
+	while (trial < noTrials)
+	{
+		++marker;
+
+		unsigned qs = 0;
+		unsigned qe = 0;
+
+		q[qe++] = startNode;
+		visited[startNode] = marker;
+
+		unsigned levelStart = qs;
+		unsigned levelEnd = qe;
+		unsigned level = 0;
+		
+		while (qs < qe)
+		{
+			unsigned u = q[qs++];
+			for (unsigned ptr = m_RowPtrs[u]; ptr < m_RowPtrs[u + 1]; ++ptr)
+			{
+				unsigned v = m_Cols[ptr];
+				if (visited[v] != marker)
+				{
+					visited[v] = marker;
+					q[qe++] = v;
+				}
+			}
+
+			if (qs == levelEnd && qs < qe)
+			{
+				++level;
+				levelStart = qs;
+				levelEnd = qe;
+			}
+		}
+		if (level > maxLevel)
+		{
+			maxLevel = level;
+			trial = 0;
+		}
+		else
+		{
+			trial++;
+		}
+		unsigned nextStart = q[levelStart + (rand() % (levelEnd - levelStart))];
+		startNode = nextStart;
+	}
+
+	delete[] visited;
+	delete[] q;
+
+	return startNode;
+}
+
+template <class T>
+unsigned* CSR<T>::rcm()
+{
+	throw std::runtime_error("Requires symmetricization, uncallable rn\n");
+	
+	unsigned* inversePermutation = new unsigned[m_N];
+
+	unsigned* degrees = new unsigned[m_N];
+	for (unsigned i = 0; i < m_N; ++i)
+	{
+		degrees[i] = m_RowPtrs[i + 1] - m_RowPtrs[i];
+	}
+
+	unsigned* visited = new unsigned[m_N];
+	std::fill(visited, visited + m_N, 0);
+
+	unsigned* q = new unsigned[m_N];
+	unsigned* nbrs = new unsigned[m_N];
+
+	auto compAsc = [&](unsigned v1, unsigned v2)
+	{
+		if (degrees[v1] < degrees[v2])
+		{
+			return true;
+		}
+		return false;
+	};
+
+	unsigned permuted = 0;
+	for (unsigned i = 0; i < m_N; ++i)
+	{
+		if (visited[i] == 1) continue;
+		
+		unsigned start = this->findPseudoPeripheralNode(20, i);
+		unsigned qs = 0;
+		unsigned qe = 0;
+		q[qe++] = start;
+		visited[start] = 1;
+		while (qs < qe)
+		{
+			unsigned u = q[qs++];
+			inversePermutation[u] = permuted++;
+
+			unsigned noNeigh = 0;
+			for (unsigned ptr = m_RowPtrs[u]; ptr < m_RowPtrs[u + 1]; ++ptr)
+			{
+				unsigned v = m_Cols[ptr];
+				if (visited[v] == 0)
+				{
+					nbrs[noNeigh++] = v;
+				  	visited[v] = 1;
+				}
+			}
+
+			std::sort(nbrs, nbrs + noNeigh, compAsc);
+			
+			for (unsigned nbr = 0; nbr < noNeigh; ++nbr)
+			{
+			  	unsigned v = nbrs[nbr];
+			  	q[qe++] = v;
+			}
+		}
+	}
+
+	delete[] degrees;
+	delete[] visited;
+	delete[] q;
+	delete[] nbrs;
+
+	applyPermutation(inversePermutation);
+
+	return inversePermutation;
+}
+
+template <class T>
+unsigned* CSR<T>::findLandmarkVerticesCovering(unsigned k)
+{
+	if (k <= 1) throw std::runtime_error("k must be bigger than 1\n");
+
+	auto comp = [](const std::pair<unsigned, T>& a, const std::pair<unsigned, T>& b)
+	{
+        return a.second > b.second;
+    };
+
+	unsigned* vertices = new unsigned[k];
+
+	unsigned singleton = this->findPseudoPeripheralNode(20, 0);
+	vertices[0] = singleton;
+	T* distances = new T[m_N];
+	std::fill(distances, distances + m_N, UNSIGNED_MAX);
+	for (unsigned i = 1; i < k; ++i)
+	{
+		unsigned source = vertices[i - 1];
+
+		std::priority_queue<std::pair<unsigned, T>, std::vector<std::pair<unsigned, T>>, decltype(comp)> pq(comp);
+		distances[source] = 0;
+		pq.emplace(source, 0);
+
+		while (!pq.empty())
+		{
+			auto pop = pq.top();
+			pq.pop();
+
+			T distance = pop.second;
+			if (distances[pop.first] != distance)
+			{
+				continue;
+			}
+
+			for (unsigned nnz = m_RowPtrs[pop.first]; nnz < m_RowPtrs[pop.first + 1]; ++nnz)
+			{
+				unsigned dest = m_Cols[nnz];
+				T newDistance = distance + m_Vals[nnz];
+				if (newDistance < distances[dest])
+				{
+					distances[dest] = newDistance;
+					pq.emplace(dest, newDistance);
+				}
+			}
+		}
+
+		unsigned max = 0;
+		unsigned id = 0;
+		for (unsigned j = 0; j < m_N; ++j)
+		{
+			if (distances[j] > max)
+			{
+				max = distances[j];
+				id = j;
+			}
+		}
+		vertices[i] = id;
+	}
+	delete[] distances;
+
+	return vertices;
+}
+
+template <class T>
+void CSR<T>::addShortcutEdges(T* landmarks, unsigned* vertices, unsigned k)
+{
+	std::vector<std::vector<std::pair<unsigned, T>>> adjList(m_N);
+
+	for (unsigned i = 0; i < m_N; ++i)
+	{
+		for (unsigned nnz = m_RowPtrs[i]; nnz < m_RowPtrs[i + 1]; ++nnz)
+		{
+			adjList[i].emplace_back(m_Cols[nnz], m_Vals[nnz]);
+		}
+	}
+
+	for (unsigned i = 0; i < k; ++i)
+	{
+		unsigned u = vertices[i];
+		for (unsigned j = 0; j < k; ++j)
+		{
+			unsigned v = vertices[j];
+			T weight = landmarks[i * static_cast<u64>(m_N) + v];
+			if (u == v || weight == std::numeric_limits<T>::max()) continue;
+			++m_NNZ;
+			adjList[u].emplace_back(v, weight);
+		}
+	}
+
+	delete[] m_RowPtrs;
+	delete[] m_Cols;
+	delete[] m_Vals;
+	
+	m_RowPtrs = new unsigned[m_N + 1];
+	m_Cols = new unsigned[m_NNZ];
+    m_Vals = new T[m_NNZ];
+
+	m_RowPtrs[0] = 0;
+	for (unsigned i = 0; i < m_N; ++i)
+	{
+		m_RowPtrs[i + 1] = adjList[i].size();
+	}
+
+	for (unsigned i = 0; i < m_N; ++i)
+	{
+		m_RowPtrs[i + 1] += m_RowPtrs[i];
+		for (unsigned nnz = 0; nnz < adjList[i].size(); ++nnz)
+		{
+			m_Cols[m_RowPtrs[i] + nnz] = adjList[i][nnz].first;
+            m_Vals[m_RowPtrs[i] + nnz] = adjList[i][nnz].second;
+		}
+	}
+}
+
+template <class T>
 void CSR<T>::markCoherentVertices()
 {
 	if (m_RealPtrs == nullptr)
 	{
 		throw std::runtime_error("Virtual graph must be created before coherent vertices can be marked.\n");
 	}
-	auto indegrees = this->computeIndegrees();
+	auto indegrees = std::move(this->computeIndegrees());
 
 	double mean = 0;
 	for (unsigned i = 0; i < m_N; ++i)

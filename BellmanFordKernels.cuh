@@ -8,6 +8,7 @@ namespace BellmanFordKernels
     {
         unsigned noLevels;
         unsigned* numFrontiers;
+        unsigned* numSkipped;
         unsigned* numRelaxations;
         unsigned long long* levelTime;
         unsigned long long* lazyCost;
@@ -17,21 +18,25 @@ namespace BellmanFordKernels
     __host__ BellmanFordPerformance* allocatePerformanceDevice(unsigned n)
     {
         unsigned* d_NumFrontiers;
+        unsigned* d_NumSkipped;
         unsigned* d_NumRelaxations;
         unsigned long long* d_LevelTime;
         unsigned long long* d_LazyCost;
         unsigned long long* d_CacheCost;
         gpuErrchk(cudaMalloc(&d_NumFrontiers, sizeof(unsigned) * n))
+        gpuErrchk(cudaMalloc(&d_NumSkipped, sizeof(unsigned) * n))
         gpuErrchk(cudaMalloc(&d_NumRelaxations, sizeof(unsigned) * n))
         gpuErrchk(cudaMalloc(&d_LevelTime, sizeof(unsigned long long) * n))
         gpuErrchk(cudaMalloc(&d_LazyCost, sizeof(unsigned long long) * n))
         gpuErrchk(cudaMalloc(&d_CacheCost, sizeof(unsigned long long) * n))
 
+        gpuErrchk(cudaMemset(d_NumSkipped, 0, sizeof(unsigned) * n))
         gpuErrchk(cudaMemset(d_NumRelaxations, 0, sizeof(unsigned) * n))
 
         BellmanFordKernels::BellmanFordPerformance performance;
         performance.noLevels = 0;
         performance.numFrontiers = d_NumFrontiers;
+        performance.numSkipped = d_NumSkipped;
         performance.numRelaxations = d_NumRelaxations;
         performance.levelTime = d_LevelTime;
         performance.lazyCost = d_LazyCost;
@@ -53,18 +58,21 @@ namespace BellmanFordKernels
         BellmanFordKernels::BellmanFordPerformance ret;
         ret.noLevels = performance.noLevels;
         ret.numFrontiers = new unsigned[ret.noLevels];
+        ret.numSkipped = new unsigned[ret.noLevels];
         ret.numRelaxations = new unsigned[ret.noLevels];
         ret.levelTime = new unsigned long long[ret.noLevels + 1];
         ret.lazyCost = new unsigned long long[ret.noLevels + 1];
         ret.cacheCost = new unsigned long long[ret.noLevels + 1];
 
         gpuErrchk(cudaMemcpy(ret.numFrontiers, performance.numFrontiers, sizeof(unsigned) * ret.noLevels, cudaMemcpyDeviceToHost))
+        gpuErrchk(cudaMemcpy(ret.numSkipped, performance.numSkipped, sizeof(unsigned) * ret.noLevels, cudaMemcpyDeviceToHost))
         gpuErrchk(cudaMemcpy(ret.numRelaxations, performance.numRelaxations, sizeof(unsigned) * ret.noLevels, cudaMemcpyDeviceToHost))
         gpuErrchk(cudaMemcpy(ret.levelTime, performance.levelTime, sizeof(unsigned long long) * (ret.noLevels + 1), cudaMemcpyDeviceToHost))
         gpuErrchk(cudaMemcpy(ret.lazyCost, performance.lazyCost, sizeof(unsigned long long) * (ret.noLevels + 1), cudaMemcpyDeviceToHost))
         gpuErrchk(cudaMemcpy(ret.cacheCost, performance.cacheCost, sizeof(unsigned long long) * (ret.noLevels + 1), cudaMemcpyDeviceToHost))
 
         gpuErrchk(cudaFree(performance.numFrontiers))
+        gpuErrchk(cudaFree(performance.numSkipped))
         gpuErrchk(cudaFree(performance.numRelaxations))
         gpuErrchk(cudaFree(performance.levelTime))
         gpuErrchk(cudaFree(performance.lazyCost))
@@ -76,6 +84,7 @@ namespace BellmanFordKernels
     __host__ void deallocatePerformanceHost(BellmanFordPerformance performance)
     {
         delete[] performance.numFrontiers;
+        delete[] performance.numSkipped;
         delete[] performance.numRelaxations;
         delete[] performance.levelTime;
         delete[] performance.lazyCost;
@@ -185,7 +194,7 @@ namespace BellmanFordKernels
 
         unsigned n = *nPtr;
 
-        unsigned currQueueSize = *frontierInitialSize;
+        unsigned currQueueSize = loadL1normalL2stream(frontierInitialSize);
         #ifdef PROFILING
         unsigned level = 0;
         #endif
@@ -202,16 +211,15 @@ namespace BellmanFordKernels
             #endif
             for (unsigned i = warpID; i < currQueueSize; i += noWarps)
             {
-                unsigned uVirtual = frontier[i];
-                unsigned uReal = virtualToReal[uVirtual];
-                unsigned distanceU = __ldcg(distancesNext + uReal); // prefetch these into registers (either by ILP or by prefetching instructions)
-                unsigned s = virtualRowPtrs[uVirtual];
-                unsigned e = virtualRowPtrs[uVirtual + 1];
+                unsigned uVirtual = loadL1normalL2stream(frontier + i);
+                unsigned uReal = loadL1normalL2stream(virtualToReal + uVirtual);
+                unsigned distanceU = __ldcg(distancesNext + uReal);
+                unsigned s = loadL1normalL2stream(virtualRowPtrs + uVirtual);
+                unsigned e = loadL1normalL2stream(virtualRowPtrs + uVirtual + 1);
                 for (unsigned ptr = s + laneID; ptr < e; ptr += virtualWarpSize) // tail divergence could be significant
                 {
                     u32x2 nonzero = nonzeros[ptr];
-                    unsigned newDistance = distanceU;
-                    newDistance += nonzero.y;
+                    unsigned newDistance = distanceU + nonzero.y;
                     #ifdef TEST
                     unsigned oldDistance = __ldcg(distancesNext + nonzero.x);
                     if (newDistance < oldDistance) // why does this version give 2x speedup
@@ -231,7 +239,7 @@ namespace BellmanFordKernels
             }
             if (threadID == 0)
             {
-                *frontierNextSize = 0;
+                __stcg(frontierNextSize, 0);
             }
             #ifdef PROFILING
             atomicAdd(performance->numRelaxations + level, relaxedCount);
@@ -245,14 +253,14 @@ namespace BellmanFordKernels
             #endif
             for (unsigned i = threadID; i < n; i += noThreads)
             {
-                unsigned distanceCurr = distances[i];
+                unsigned distanceCurr = loadL1bypassL2stream(distances + i);
                 unsigned distanceNext = __ldcg(distancesNext + i);
                 if (distanceCurr != distanceNext)
                 {
-                    distances[i] = distanceNext;
+                    storeL1bypassL2stream(distances + i, distanceNext);
 
-                    unsigned start = realPtrs[i];
-                    unsigned end = realPtrs[i + 1];
+                    unsigned start = loadL1bypassL2stream(realPtrs + i); // why l1 normal l2 stream is not working for this
+                    unsigned end = loadL1bypassL2stream(realPtrs + i + 1); // since this load would be served faster
                     unsigned scan = end - start;
                     if (scan)
                     {
@@ -276,13 +284,197 @@ namespace BellmanFordKernels
                         
                         for (unsigned vid = start; vid < end; ++vid)
                         {
-                            frontier[base + --scan] = vid;
+                            __stcg(frontier + base + --scan, vid);
                         }
                     }
                 }
             }
             grid.sync();
-            currQueueSize = *frontierNextSize;
+            currQueueSize = loadL1normalL2stream(frontierNextSize);
+            grid.sync();
+            #ifdef PROFILING
+            ++level;
+            #endif
+        }
+        #ifdef PROFILING
+        if (threadID == 0)
+        {
+            performance->levelTime[performance->noLevels] = getTime();
+        }
+        #endif
+    }
+
+    __global__ void landmarkKernel( const unsigned* const __restrict__ nPtr,
+                                    const unsigned* const __restrict__ kPtr,
+                                    const unsigned* const __restrict__ sourcePtr,
+                                    const unsigned* const __restrict__ landmarks,
+                                    unsigned* const __restrict__ distances)
+    {
+        const unsigned threadID = blockIdx.x * blockDim.x + threadIdx.x;
+        const unsigned noThreads = gridDim.x * blockDim.x;
+
+        unsigned n = *nPtr;
+        unsigned k = *kPtr;
+        unsigned source = *sourcePtr;
+
+        for (unsigned i = threadID; i < n; i += noThreads)
+        {
+            unsigned dist = distances[i];
+            for (unsigned lndidx = 0; lndidx < k; ++lndidx)
+            {
+                unsigned sourceToLandmark = landmarks[static_cast<u64>(lndidx) * n + source];
+                unsigned landmarkToMe = landmarks[static_cast<u64>(lndidx) * n + i];
+                unsigned newDist = sourceToLandmark + landmarkToMe;
+                if (newDist < dist)
+                {
+                    dist = newDist;
+                }
+            }
+            distances[i] = dist;
+        }
+    }
+    
+    __global__ void integerBellmanFordFilteredLazyVirtualFullCoherentSkipper(   const unsigned* const __restrict__ nPtr,
+                                                                                const unsigned* const __restrict__ virtualRowPtrs,
+                                                                                const u32x2* const __restrict__ nonzeros,
+                                                                                const unsigned* const __restrict__ virtualToReal,
+                                                                                const unsigned* const __restrict__ realPtrs,
+                                                                                unsigned* const __restrict__ thresholds,
+                                                                                unsigned* const __restrict__ distances,
+                                                                                unsigned* const __restrict__ distancesNext,
+                                                                                unsigned* const __restrict__ frontier,
+                                                                                unsigned* const __restrict__ frontierInitialSize,
+                                                                                unsigned* const __restrict__ frontierNextSize,
+                                                                                BellmanFordPerformance* const __restrict__ performance)
+    {
+        auto warp = coalesced_threads();
+        auto grid = this_grid();
+        const unsigned threadID = blockIdx.x * blockDim.x + threadIdx.x;
+        const unsigned noThreads = gridDim.x * blockDim.x;
+
+        const unsigned virtualWarpSize = WARP_SIZE;
+        const unsigned noWarps = noThreads / virtualWarpSize;
+        const unsigned warpID = threadID / virtualWarpSize;
+        const unsigned laneID = threadID % virtualWarpSize;
+
+        unsigned n = *nPtr;
+
+        unsigned currQueueSize = loadL1normalL2stream(frontierInitialSize);
+        #ifdef PROFILING
+        unsigned level = 0;
+        #endif
+        while (currQueueSize != 0)
+        {
+            #ifdef PROFILING
+            if (threadID == 0)
+            {
+                performance->levelTime[performance->noLevels] = getTime();
+                performance->numFrontiers[performance->noLevels] = currQueueSize;
+                ++performance->noLevels;
+            }
+            unsigned relaxedCount = 0;
+            unsigned skippedCount = 0;
+            #endif
+            for (unsigned i = warpID; i < currQueueSize; i += noWarps)
+            {
+                unsigned virtualID = loadL1normalL2stream(frontier + i);
+                unsigned threshold = loadL1normalL2stream(thresholds + virtualID);
+                unsigned realID = loadL1normalL2stream(virtualToReal + virtualID);
+                unsigned distance = __ldcg(distancesNext + realID);
+                if (distance >= threshold)
+                {
+                    continue;
+                }
+
+                unsigned s = loadL1normalL2stream(virtualRowPtrs + virtualID);
+                unsigned e = loadL1normalL2stream(virtualRowPtrs + virtualID + 1);
+
+                unsigned updatedThreshold = 0;
+                for (unsigned ptr = s + laneID; ptr < e; ptr += virtualWarpSize)
+                {
+                    u32x2 nonzero = nonzeros[ptr];
+                    unsigned newDistance = distance + nonzero.y;
+                    #ifdef TEST
+                    unsigned oldDistance = __ldcg(distancesNext + nonzero.x);
+                    unsigned bound = min(oldDistance, newDistance);
+                    unsigned newThreshold = bound > nonzero.y ? bound - nonzero.y : 0;
+                    updatedThreshold = newThreshold > updatedThreshold ? newThreshold : updatedThreshold;
+                    if (newDistance < oldDistance)
+                    {
+                        atomicMin(distancesNext + nonzero.x, newDistance);
+                        #ifdef PROFILING
+                        ++relaxedCount;
+                        #endif
+                    }
+                    #else
+                    atomicMin(distancesNext + nonzero.x, newDistance);
+                    #ifdef PROFILING
+                    ++relaxedCount;
+                    #endif
+                    #endif
+                }
+                updatedThreshold = reduce(warp, updatedThreshold, greater<unsigned>());
+                if (warp.thread_rank() == 0 && threshold != updatedThreshold)
+                {
+                    __stcg(thresholds + virtualID, updatedThreshold);
+                }
+
+            }
+            if (threadID == 0)
+            {
+                __stcg(frontierNextSize, 0);
+            }
+            #ifdef PROFILING
+            atomicAdd(performance->numRelaxations + level, relaxedCount);
+            if (warp.thread_rank() == 0) atomicAdd(performance->numSkipped + level, skippedCount);
+            #endif
+            grid.sync();
+            #ifdef PROFILING
+            if (threadID == 0)
+            {
+                performance->lazyCost[performance->noLevels] = getTime();
+            }
+            #endif
+            for (unsigned i = threadID; i < n; i += noThreads)
+            {
+                unsigned distanceCurr = loadL1bypassL2stream(distances + i);
+                unsigned distanceNext = __ldcg(distancesNext + i);
+                if (distanceCurr != distanceNext)
+                {
+                    storeL1bypassL2stream(distances + i, distanceNext);
+
+                    unsigned start = loadL1bypassL2stream(realPtrs + i);
+                    unsigned end = loadL1bypassL2stream(realPtrs + i + 1);
+                    unsigned scan = end - start;
+                    if (scan)
+                    {
+                        auto coalesced = coalesced_threads();
+
+                        for (unsigned stride = 1; stride < coalesced.size(); stride <<= 1)
+                        {
+                            unsigned from = coalesced.shfl_up(scan, stride);
+                            if (coalesced.thread_rank() >= stride)
+                            {
+                                scan += from;
+                            }
+                        }
+                        
+                        unsigned base = 0;
+                        if (coalesced.thread_rank() == coalesced.size() - 1)
+                        {
+                            base = atomicAdd(frontierNextSize, scan);
+                        }
+                        base = coalesced.shfl(base, coalesced.size() - 1);
+                        
+                        for (unsigned vid = start; vid < end; ++vid)
+                        {
+                            __stcg(frontier + base + --scan, vid);
+                        }
+                    }
+                }
+            }
+            grid.sync();
+            currQueueSize = loadL1normalL2stream(frontierNextSize);
             grid.sync();
             #ifdef PROFILING
             ++level;
@@ -344,11 +536,21 @@ namespace BellmanFordKernels
                 for (unsigned ptr = s + laneID; ptr < e; ptr += virtualWarpSize)
                 {
                     u32x2 nonzero = nonzeros[ptr];
-                    unsigned newDistance = distanceU;
-                    newDistance += nonzero.y;
+                    unsigned newDistance = distanceU + nonzero.y;
+                    #ifdef TEST
+                    unsigned oldDistance = distances[nonzero.x];
+                    if (newDistance < oldDistance)
+                    {
+                        atomicMin(distancesNext + nonzero.x, newDistance);
+                        #ifdef PROFILING
+                        ++relaxedCount;
+                        #endif
+                    }
+                    #else
                     atomicMin(distancesNext + nonzero.x, newDistance);
                     #ifdef PROFILING
                     ++relaxedCount;
+                    #endif
                     #endif
                 }
             }
@@ -369,7 +571,7 @@ namespace BellmanFordKernels
             for (unsigned i = threadID; i < n; i += noThreads)
             {
                 unsigned distanceCurr = distances[i];
-                unsigned distanceNext = __ldcg(distancesNext + i);
+                unsigned distanceNext = distancesNext[i];
                 if (distanceCurr != distanceNext)
                 {
                     distances[i] = distanceNext;
@@ -463,37 +665,57 @@ namespace BellmanFordKernels
             #endif
             for (unsigned i = warpID; i < notCoherentQueueSize; i += noWarps)
             {
-                unsigned uVirtual = __ldcs(frontierNotCoherent + i);
+                unsigned uVirtual = frontierNotCoherent[i];
                 unsigned uReal = virtualToReal[uVirtual];
-                unsigned distanceU = distances[uReal];
+                unsigned distanceU = distances[uReal]; // TEST: 3% - NORMAL: 5%
                 unsigned s = virtualRowPtrs[uVirtual];
                 unsigned e = virtualRowPtrs[uVirtual + 1];
                 for (unsigned ptr = s + laneID; ptr < e; ptr += virtualWarpSize)
                 {
-                    u32x2 nonzero = nonzeros[ptr];
-                    unsigned newDistance = distanceU;
-                    newDistance += nonzero.y;
-                    atomicMin(distancesNext + nonzero.x, newDistance);
+                    u32x2 nonzero = nonzeros[ptr]; // TEST: 5% - NORMAL: 8%
+                    unsigned newDistance = distanceU + nonzero.y;
+                    #ifdef TEST
+                    unsigned oldDistance = distances[nonzero.x]; // TEST: 8%
+                    if (newDistance < oldDistance)
+                    {
+                        atomicMin(distancesNext + nonzero.x, newDistance);
+                        #ifdef PROFILING
+                        ++relaxedCount;
+                        #endif
+                    }
+                    #else
+                    atomicMin(distancesNext + nonzero.x, newDistance); // NORMAL: 0.18%
                     #ifdef PROFILING
                     ++relaxedCount;
+                    #endif
                     #endif
                 }
             }
             for (unsigned i = warpID; i < coherentQueueSize; i += noWarps)
             {
-                unsigned uVirtual = __ldcs(frontierCoherent + i);
+                unsigned uVirtual = frontierCoherent[i];
                 unsigned uReal = virtualToReal[uVirtual];
-                unsigned distanceU = __ldcg(distancesNext + uReal);
+                unsigned distanceU = __ldcg(distancesNext + uReal); // TEST: 3% - NORMAL: 9.35%
                 unsigned s = virtualRowPtrs[uVirtual];
                 unsigned e = virtualRowPtrs[uVirtual + 1];
                 for (unsigned ptr = s + laneID; ptr < e; ptr += virtualWarpSize)
                 {
-                    u32x2 nonzero = nonzeros[ptr];
-                    unsigned newDistance = distanceU;
-                    newDistance += nonzero.y;
-                    atomicMin(distancesNext + nonzero.x, newDistance);
+                    u32x2 nonzero = nonzeros[ptr]; // TEST: 16% - NORMAL: 30%
+                    unsigned newDistance = distanceU + nonzero.y;
+                    #ifdef TEST
+                    unsigned oldDistance = __ldcg(distancesNext + nonzero.x); // TEST: 25%
+                    if (newDistance < oldDistance)
+                    {
+                        atomicMin(distancesNext + nonzero.x, newDistance);
+                        #ifdef PROFILING
+                        ++relaxedCount;
+                        #endif
+                    }
+                    #else
+                    atomicMin(distancesNext + nonzero.x, newDistance); // NORMAL: 0.84%
                     #ifdef PROFILING
                     ++relaxedCount;
+                    #endif
                     #endif
                 }
             }
