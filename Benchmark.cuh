@@ -46,7 +46,7 @@ void Benchmark::main()
     SuiteSparseDownloader::MatrixFilter filter;
 
     filter.names = {
-        "GAP-twitter"
+        "GAP-kron"
     };
 
     std::vector<SuiteSparseDownloader::MatrixInfo> matrices = downloader.getMatrices(filter);
@@ -89,13 +89,23 @@ void Benchmark::test()
     SuiteSparseDownloader::MatrixFilter filter;
 
     filter.names = {
-        "webbase-2001.mtx_weighted",
-        "GAP-twitter",
-        "GAP-kron",
         "com-Friendster.mtx_weighted",
+        "GAP-twitter",
         "GAP-web",
+        "kmer_V1r.mtx_weighted",
+        "nlpkkt240.mtx_weighted",
+        "Spielman_k600.mtx_weighted",
+        "uk-2005.mtx_weighted",
+        "webbase-2001.mtx_weighted",
+        "GAP-kron",
         "it-2004.mtx_weighted",
+        "mawi_201512020330",
         "GAP-urand"
+
+        /*
+        "europe_osm.mtx_weighted",
+        "GAP-road"
+        */
     };
 
     std::vector<SuiteSparseDownloader::MatrixInfo> matrices;
@@ -177,7 +187,7 @@ double Benchmark::run(const Matrix& matrix)
     DeltaStepping ds(csr);
  
     /*
-    unsigned k = 1024;
+    unsigned k = 512;
     std::cout << "No landmark vertices: " << k << std::endl;
     */
 
@@ -219,6 +229,11 @@ double Benchmark::run(const Matrix& matrix)
     std::cout << "Filtered Lazy Virtual (Full Coherent) Skipper Persisting: " << filteredLazyVirtualFullCoherentSkipperPersisting.time * 1000 << " milliseconds." << std::endl;
 
     std::cout << "------------------------------------------" << std::endl;
+    auto pstepping = bf.bellmanFordIntFilteredLazyVirtualFullCoherentPSteppingPersisting(source);
+    std::cout << "Filtered Lazy Virtual (Full Coherent) P-Stepping: " << pstepping.time * 1000 << " milliseconds." << std::endl;
+
+    /*
+    std::cout << "------------------------------------------" << std::endl;
     auto filteredLazyVirtualNotCoherent = bf.bellmanFordIntFilteredLazyVirtualNotCoherent(source);
     std::cout << "Filtered Lazy Virtual (Not Coherent): " << filteredLazyVirtualNotCoherent.time * 1000 << " milliseconds." << std::endl;
 
@@ -230,15 +245,19 @@ double Benchmark::run(const Matrix& matrix)
     std::cout << "------------------------------------------" << std::endl;
     auto nearFar = ds.nearFar(source);
     std::cout << "Near Far: " << nearFar.time * 1000 << " milliseconds." << std::endl;
+    */
 
     std::cout << "------------------------------------------" << std::endl;
 
     //verifyCorrectness(csr->getN(), filtered.distances, filteredLandmark.distances);
     verifyCorrectness(csr->getN(), filtered.distances, filteredLazyVirtualFullCoherent.distances);
     verifyCorrectness(csr->getN(), filtered.distances, filteredLazyVirtualFullCoherentSkipperPersisting.distances);
+    verifyCorrectness(csr->getN(), filtered.distances, pstepping.distances);
+    /*
     verifyCorrectness(csr->getN(), filtered.distances, filteredLazyVirtualNotCoherent.distances);
     verifyCorrectness(csr->getN(), filtered.distances, filteredLazyVirtualHybridCoherent.distances);
     verifyCorrectness(csr->getN(), filtered.distances, nearFar.distances);
+    */
 
     unsigned visited = 0;
     for (unsigned i = 0; i < csr->getN(); ++i)
@@ -257,9 +276,12 @@ double Benchmark::run(const Matrix& matrix)
     //delete[] filteredLandmark.distances;
     delete[] filteredLazyVirtualFullCoherent.distances;
     delete[] filteredLazyVirtualFullCoherentSkipperPersisting.distances;
+    delete[] pstepping.distances;
+    /*
     delete[] filteredLazyVirtualNotCoherent.distances;
     delete[] filteredLazyVirtualHybridCoherent.distances;
     delete[] nearFar.distances;
+    */
 
     return 0;
 }

@@ -135,7 +135,7 @@ namespace DeltaSteppingKernels
             {
                 auto warp = coalesced_threads();
                 unsigned idx = i >> 5;
-                unsigned farBit = ((far[idx] >> laneID) & 1);
+                unsigned farBit = ((far[idx] >> laneID) & 1u);
 
                 unsigned distance = distances[i];
                 if (farBit) // it is in the far in the current iteration
@@ -203,15 +203,9 @@ namespace DeltaSteppingKernels
         unsigned nearQueueSize = 1;
         while (cont)
         {
-            unsigned levelPeakSize = 0;
-
             // near drain
             while (nearQueueSize)
             {
-                if (nearQueueSize > levelPeakSize)
-                {
-                    levelPeakSize = nearQueueSize;
-                }
                 if (threadID == 0)
                 {
                     ++performance->noLevels;
@@ -258,17 +252,9 @@ namespace DeltaSteppingKernels
                         }
                         farBit <<= laneID;
                         nearBit <<= laneID;
-                        for (unsigned stride = 1; stride < warp.size(); stride <<= 1)
-                        {
-                            unsigned fromFar = warp.shfl_up(farBit, stride);
-                            unsigned fromNear = warp.shfl_up(nearBit, stride);
-                            if (warp.thread_rank() >= stride)
-                            {
-                                farBit |= fromFar;
-                                nearBit |= fromNear;
-                            }
-                        }
-                        if (warp.thread_rank() == warp.size() - 1)
+                        farBit = reduce(warp, farBit, bit_or<unsigned>());
+                        nearBit = reduce(warp, nearBit, bit_or<unsigned>());
+                        if (warp.thread_rank() == 0)
                         {
                             unsigned word = far[idx];
                             if (farBit)
@@ -300,7 +286,7 @@ namespace DeltaSteppingKernels
             {
                 unsigned idx = i >> 5;
                 unsigned bit = i & 31;
-                u8 nearBit = static_cast<u8>((near[idx] >> bit) & 1);
+                u8 nearBit = static_cast<u8>((near[idx] >> bit) & 1u);
                 if (nearBit)
                 {
                     unsigned distanceU = distances[i];
@@ -327,7 +313,7 @@ namespace DeltaSteppingKernels
                 auto warp = coalesced_threads();
                 unsigned idx = i >> 5;
                 unsigned nearBit = 0;
-                unsigned farBit = ((far[idx] >> laneID) & 1);
+                unsigned farBit = ((far[idx] >> laneID) & 1u);
 
                 unsigned distance = distancesNext[i];
                 if (distances[i] != distance)
@@ -347,11 +333,8 @@ namespace DeltaSteppingKernels
                 }
                 farBit <<= laneID;
                 nearBit <<= laneID;
-                for (unsigned stride = (WARP_SIZE >> 1); stride > 0; stride >>= 1)
-                {
-                    farBit |= warp.shfl_down(farBit, stride);
-                    nearBit |= warp.shfl_down(nearBit, stride);
-                }
+                farBit = reduce(warp, farBit, bit_or<unsigned>());
+                nearBit = reduce(warp, nearBit, bit_or<unsigned>());
                 if (laneID == 0)
                 {
                     far[idx] = farBit;

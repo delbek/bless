@@ -441,6 +441,7 @@ void CSR<T>::createVirtualGraph(unsigned maxDegree)
 	m_VirtualToReal = new unsigned[m_VirtualN];
 	m_RealPtrs = new unsigned[m_N + 1]();
 
+	unsigned maxVirtual = 0;
 	unsigned vid = 0;
 	for (unsigned i = 0; i < m_N; ++i)
 	{
@@ -464,8 +465,12 @@ void CSR<T>::createVirtualGraph(unsigned maxDegree)
 			++total;
 		}
 		++vid;
-		m_RealPtrs[i + 1] = m_RealPtrs[i] + vid - startID;
+		unsigned noVirtual = vid - startID;
+		maxVirtual = noVirtual > maxVirtual ? noVirtual : maxVirtual;
+		m_RealPtrs[i + 1] = m_RealPtrs[i] + noVirtual;
 	}
+
+	std::cout << "Highest virtual vertices assigned to any real vertex: " << maxVirtual << std::endl;
 
 	for (unsigned i = 0; i < m_VirtualN; ++i)
 	{

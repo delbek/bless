@@ -22,6 +22,8 @@ using namespace cooperative_groups;
 #define UNSIGNED_LONG_MAX 18446744073709551615
 //#define PROFILING
 #define TEST
+constexpr unsigned MAX_QUEUE_SIZE = 524288;
+constexpr unsigned SWITCHING_BOUND = MAX_QUEUE_SIZE * 2;
 
 #define gpuErrchk(ans) { gpuAssert((ans), __FILE__, __LINE__); }
 inline void gpuAssert(cudaError_t code, const char *file, int line, bool abort=true)
@@ -127,6 +129,7 @@ __device__ __forceinline__ void redMinL2stream(unsigned* address, unsigned value
         "}"
         : : "l"(address), "r"(value) : "memory");
 }
+
 __device__ __forceinline__ void redMinL2normal(unsigned* address, unsigned value)
 {
     asm volatile(

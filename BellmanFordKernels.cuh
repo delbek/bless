@@ -8,6 +8,9 @@ namespace BellmanFordKernels
     {
         unsigned noLevels;
         unsigned* numFrontiers;
+        unsigned* numRealFrontiers;
+		unsigned* numDeferredVertices;
+        unsigned* config;
         unsigned* numSkipped;
         unsigned* numRelaxations;
         unsigned long long* levelTime;
@@ -18,24 +21,34 @@ namespace BellmanFordKernels
     __host__ BellmanFordPerformance* allocatePerformanceDevice(unsigned n)
     {
         unsigned* d_NumFrontiers;
+        unsigned* d_NumRealFrontiers;
+		unsigned* d_NumDeferredVertices;
+        unsigned* d_Config;
         unsigned* d_NumSkipped;
         unsigned* d_NumRelaxations;
         unsigned long long* d_LevelTime;
         unsigned long long* d_LazyCost;
         unsigned long long* d_CacheCost;
         gpuErrchk(cudaMalloc(&d_NumFrontiers, sizeof(unsigned) * n))
+        gpuErrchk(cudaMalloc(&d_NumRealFrontiers, sizeof(unsigned) * n))
+		gpuErrchk(cudaMalloc(&d_NumDeferredVertices, sizeof(unsigned) * n))
+        gpuErrchk(cudaMalloc(&d_Config, sizeof(unsigned) * n))
         gpuErrchk(cudaMalloc(&d_NumSkipped, sizeof(unsigned) * n))
         gpuErrchk(cudaMalloc(&d_NumRelaxations, sizeof(unsigned) * n))
         gpuErrchk(cudaMalloc(&d_LevelTime, sizeof(unsigned long long) * n))
         gpuErrchk(cudaMalloc(&d_LazyCost, sizeof(unsigned long long) * n))
         gpuErrchk(cudaMalloc(&d_CacheCost, sizeof(unsigned long long) * n))
 
+        gpuErrchk(cudaMemset(d_NumRealFrontiers, 0, sizeof(unsigned) * n))
         gpuErrchk(cudaMemset(d_NumSkipped, 0, sizeof(unsigned) * n))
         gpuErrchk(cudaMemset(d_NumRelaxations, 0, sizeof(unsigned) * n))
 
         BellmanFordKernels::BellmanFordPerformance performance;
         performance.noLevels = 0;
         performance.numFrontiers = d_NumFrontiers;
+        performance.numRealFrontiers = d_NumRealFrontiers;
+		performance.numDeferredVertices = d_NumDeferredVertices;
+        performance.config = d_Config;
         performance.numSkipped = d_NumSkipped;
         performance.numRelaxations = d_NumRelaxations;
         performance.levelTime = d_LevelTime;
@@ -58,6 +71,9 @@ namespace BellmanFordKernels
         BellmanFordKernels::BellmanFordPerformance ret;
         ret.noLevels = performance.noLevels;
         ret.numFrontiers = new unsigned[ret.noLevels];
+        ret.numRealFrontiers = new unsigned[ret.noLevels];
+		ret.numDeferredVertices = new unsigned[ret.noLevels + 1];
+        ret.config = new unsigned[ret.noLevels];
         ret.numSkipped = new unsigned[ret.noLevels];
         ret.numRelaxations = new unsigned[ret.noLevels];
         ret.levelTime = new unsigned long long[ret.noLevels + 1];
@@ -65,6 +81,9 @@ namespace BellmanFordKernels
         ret.cacheCost = new unsigned long long[ret.noLevels + 1];
 
         gpuErrchk(cudaMemcpy(ret.numFrontiers, performance.numFrontiers, sizeof(unsigned) * ret.noLevels, cudaMemcpyDeviceToHost))
+        gpuErrchk(cudaMemcpy(ret.numRealFrontiers, performance.numRealFrontiers, sizeof(unsigned) * ret.noLevels, cudaMemcpyDeviceToHost))
+		gpuErrchk(cudaMemcpy(ret.numDeferredVertices, performance.numDeferredVertices, sizeof(unsigned) * (ret.noLevels + 1), cudaMemcpyDeviceToHost))
+        gpuErrchk(cudaMemcpy(ret.config, performance.config, sizeof(unsigned) * ret.noLevels, cudaMemcpyDeviceToHost))
         gpuErrchk(cudaMemcpy(ret.numSkipped, performance.numSkipped, sizeof(unsigned) * ret.noLevels, cudaMemcpyDeviceToHost))
         gpuErrchk(cudaMemcpy(ret.numRelaxations, performance.numRelaxations, sizeof(unsigned) * ret.noLevels, cudaMemcpyDeviceToHost))
         gpuErrchk(cudaMemcpy(ret.levelTime, performance.levelTime, sizeof(unsigned long long) * (ret.noLevels + 1), cudaMemcpyDeviceToHost))
@@ -72,6 +91,9 @@ namespace BellmanFordKernels
         gpuErrchk(cudaMemcpy(ret.cacheCost, performance.cacheCost, sizeof(unsigned long long) * (ret.noLevels + 1), cudaMemcpyDeviceToHost))
 
         gpuErrchk(cudaFree(performance.numFrontiers))
+        gpuErrchk(cudaFree(performance.numRealFrontiers))
+		gpuErrchk(cudaFree(performance.numDeferredVertices))
+        gpuErrchk(cudaFree(performance.config))
         gpuErrchk(cudaFree(performance.numSkipped))
         gpuErrchk(cudaFree(performance.numRelaxations))
         gpuErrchk(cudaFree(performance.levelTime))
@@ -84,6 +106,9 @@ namespace BellmanFordKernels
     __host__ void deallocatePerformanceHost(BellmanFordPerformance performance)
     {
         delete[] performance.numFrontiers;
+        delete[] performance.numRealFrontiers;
+		delete[] performance.numDeferredVertices;
+        delete[] performance.config;
         delete[] performance.numSkipped;
         delete[] performance.numRelaxations;
         delete[] performance.levelTime;
@@ -375,14 +400,20 @@ namespace BellmanFordKernels
             unsigned relaxedCount = 0;
             unsigned skippedCount = 0;
             #endif
-            for (unsigned i = warpID; i < currQueueSize; i += noWarps)
+            for (unsigned i = warpID; i < currQueueSize; i += noWarps) // 012 543 876
             {
                 unsigned virtualID = loadL1normalL2stream(frontier + i);
-                unsigned threshold = loadL1normalL2stream(thresholds + virtualID);
+                unsigned threshold = thresholds[virtualID];
                 unsigned realID = loadL1normalL2stream(virtualToReal + virtualID);
                 unsigned distance = __ldcg(distancesNext + realID);
                 if (distance >= threshold)
                 {
+                    #ifdef PROFILING
+                    if (warp.thread_rank() == 0)
+                    {
+                        ++skippedCount;
+                    }
+                    #endif
                     continue;
                 }
 
@@ -418,7 +449,6 @@ namespace BellmanFordKernels
                 {
                     __stcg(thresholds + virtualID, updatedThreshold);
                 }
-
             }
             if (threadID == 0)
             {
@@ -479,6 +509,233 @@ namespace BellmanFordKernels
             #ifdef PROFILING
             ++level;
             #endif
+        }
+        #ifdef PROFILING
+        if (threadID == 0)
+        {
+            performance->levelTime[performance->noLevels] = getTime();
+        }
+        #endif
+    }
+
+    __device__ inline unsigned hash(unsigned x, unsigned iteration)
+    {
+        x ^= iteration * 0x9e3779b9U;
+        x ^= x >> 16;
+        x *= 0x7feb352dU;
+        x ^= x >> 15;
+        x *= 0x846ca68bU;
+        x ^= x >> 16;
+        return x;
+    }
+
+    __global__ void pstepping(  const unsigned* const __restrict__ nPtr,
+                                const unsigned* const __restrict__ virtualRowPtrs,
+                                const u32x2* const __restrict__ nonzeros,
+                                const unsigned* const __restrict__ virtualToReal,
+                                const unsigned* const __restrict__ realPtrs,
+                                unsigned* const __restrict__ distances,
+                                unsigned* const __restrict__ distancesNext,
+                                u32x2* const __restrict__ topkQueue,
+                                unsigned* const __restrict__ noActiveVerticesPtr,
+                                unsigned* const __restrict__ frontier,
+                                unsigned* const __restrict__ frontierInitialSize,
+                                unsigned* const __restrict__ frontierNextSize,
+                                BellmanFordPerformance* const __restrict__ performance)
+    {
+        auto warp = coalesced_threads();
+        auto grid = this_grid();
+        const unsigned threadID = blockIdx.x * blockDim.x + threadIdx.x;
+        const unsigned noThreads = gridDim.x * blockDim.x;
+
+        const unsigned virtualWarpSize = WARP_SIZE;
+        const unsigned noWarps = noThreads / virtualWarpSize;
+        const unsigned warpID = threadID / virtualWarpSize;
+        const unsigned laneID = threadID % virtualWarpSize;
+
+        unsigned n = *nPtr;
+
+        unsigned currQueueSize = loadL1normalL2stream(frontierInitialSize);
+        unsigned level = 0;
+        unsigned activeVertices;
+        while (currQueueSize != 0)
+        {
+            #ifdef PROFILING
+            if (threadID == 0)
+            {
+                performance->levelTime[performance->noLevels] = getTime();
+                performance->numFrontiers[performance->noLevels] = currQueueSize;
+                ++performance->noLevels;
+            }
+            unsigned relaxedCount = 0;
+            unsigned skippedCount = 0;
+            #endif
+            activeVertices = 0;
+            for (unsigned i = warpID; i < currQueueSize; i += noWarps)
+            {
+                unsigned virtualID = loadL1normalL2stream(frontier + i);
+                unsigned realID = loadL1normalL2stream(virtualToReal + virtualID);
+                unsigned distance = __ldcg(distancesNext + realID);
+
+                unsigned s = loadL1normalL2stream(virtualRowPtrs + virtualID);
+                unsigned e = loadL1normalL2stream(virtualRowPtrs + virtualID + 1);
+
+                for (unsigned ptr = s + laneID; ptr < e; ptr += virtualWarpSize)
+                {
+                    u32x2 nonzero = nonzeros[ptr];
+                    unsigned newDistance = distance + nonzero.y;
+                    #ifdef TEST
+                    unsigned oldDistance = __ldcg(distancesNext + nonzero.x);
+                    if (newDistance < oldDistance)
+                    {
+                        ++activeVertices;
+                    	atomicMin(distancesNext + nonzero.x, newDistance);
+                        unsigned slotid = (hash(nonzero.x, level) & (MAX_QUEUE_SIZE - 1));
+                        auto coalesced = coalesced_threads();
+                        u32x2 slot = topkQueue[slotid];
+                        if (newDistance < slot.x)
+                        {
+                            topkQueue[slotid] = {newDistance, nonzero.x};
+                        }
+						#ifdef PROFILING
+						++relaxedCount;
+						#endif
+                    }
+                    #else
+                    updatedThreshold = distance;
+                    atomicMin(distancesNext + nonzero.x, newDistance);
+                    #ifdef PROFILING
+                    ++relaxedCount;
+                    #endif
+                    #endif
+                }
+            }
+            if (threadID == 0)
+            {
+                __stcg(frontierNextSize, 0);
+            }
+            #ifdef PROFILING
+            atomicAdd(performance->numRelaxations + level, relaxedCount);
+            if (warp.thread_rank() == 0) atomicAdd(performance->numSkipped + level, skippedCount);
+            #endif
+
+            activeVertices = reduce(warp, activeVertices, plus<unsigned>());
+            if (warp.thread_rank() == 0) atomicAdd(noActiveVerticesPtr, activeVertices);
+            grid.sync();
+
+            #ifdef PROFILING
+            if (threadID == 0)
+            {
+                performance->lazyCost[performance->noLevels] = getTime();
+            }
+            unsigned noReal = 0;
+            unsigned config;
+            #endif
+
+            activeVertices = loadL1normalL2stream(noActiveVerticesPtr);
+
+            if (activeVertices > SWITCHING_BOUND)
+            {
+                #ifdef PROFILING
+                config = 0;
+                #endif
+
+                for (unsigned i = threadID; i < MAX_QUEUE_SIZE; i += noThreads)
+                {
+                    u32x2 slot = topkQueue[i];
+                    if (slot.y != UNSIGNED_MAX)
+                    {
+                        unsigned distanceCurr = loadL1bypassL2stream(distances + slot.y);
+                        unsigned distanceNext = __ldcg(distancesNext + slot.y);
+
+                        topkQueue[i] = {UNSIGNED_MAX, UNSIGNED_MAX};
+                        if (distanceCurr != distanceNext)
+                        {
+                            storeL1bypassL2stream(distances + slot.y, distanceNext);
+
+                            #ifdef PROFILING
+                            ++noReal;
+                            #endif
+
+                            unsigned start = loadL1bypassL2stream(realPtrs + slot.y);
+                            unsigned end = loadL1bypassL2stream(realPtrs + slot.y + 1);
+                            unsigned scan = end - start;
+                            if (scan)
+                            {
+                                auto coalesced = coalesced_threads();
+                                for (unsigned stride = 1; stride < coalesced.size(); stride <<= 1)
+                                {
+                                    unsigned from = coalesced.shfl_up(scan, stride);
+                                    if (coalesced.thread_rank() >= stride) scan += from;
+                                }
+                                unsigned base = 0;
+                                if (coalesced.thread_rank() == coalesced.size() - 1)
+                                {
+                                    base = atomicAdd(frontierNextSize, scan);
+                                }
+                                base = coalesced.shfl(base, coalesced.size() - 1);
+                                for (unsigned vid = start; vid < end; ++vid)
+                                {
+                                    __stcg(frontier + base + --scan, vid);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            else
+            {
+                #ifdef PROFILING
+                config = 2;
+                #endif
+                for (unsigned i = threadID; i < n; i += noThreads)
+                {
+                    unsigned distanceCurr = loadL1bypassL2stream(distances + i);
+                    unsigned distanceNext = __ldcg(distancesNext + i);
+                    if (distanceCurr != distanceNext)
+                    {
+                        storeL1bypassL2stream(distances + i, distanceNext);
+
+                        #ifdef PROFILING
+                        ++noReal;
+                        #endif
+
+                        unsigned start = loadL1bypassL2stream(realPtrs + i);
+                        unsigned end = loadL1bypassL2stream(realPtrs + i + 1);
+                        unsigned scan = end - start;
+                        if (scan)
+                        {
+                            auto coalesced = coalesced_threads();
+                            for (unsigned stride = 1; stride < coalesced.size(); stride <<= 1)
+                            {
+                                unsigned from = coalesced.shfl_up(scan, stride);
+                                if (coalesced.thread_rank() >= stride) scan += from;
+                            }
+                            unsigned base = 0;
+                            if (coalesced.thread_rank() == coalesced.size() - 1)
+                            {
+                                base = atomicAdd(frontierNextSize, scan);
+                            }
+                            base = coalesced.shfl(base, coalesced.size() - 1);
+                            for (unsigned vid = start; vid < end; ++vid)
+                            {
+                                __stcg(frontier + base + --scan, vid);
+                            }
+                        }
+                    }
+                }
+            }
+            grid.sync();
+            if (threadID == 0) storeL1bypassL2stream(noActiveVerticesPtr, 0);
+            currQueueSize = loadL1normalL2stream(frontierNextSize);
+            #ifdef PROFILING
+            noReal = reduce(warp, noReal, plus<unsigned>());
+            if (currQueueSize != 0 && warp.thread_rank() == 0) atomicAdd(performance->numRealFrontiers + performance->noLevels, noReal);
+            if (threadID == 0) performance->config[performance->noLevels - 1] = config;
+            if (threadID == 0) performance->numDeferredVertices[performance->noLevels - 1] = activeVertices;
+            #endif
+            grid.sync();
+            ++level;
         }
         #ifdef PROFILING
         if (threadID == 0)
