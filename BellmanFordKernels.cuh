@@ -590,13 +590,60 @@ namespace BellmanFordKernels
                     {
                         ++activeVertices;
                     	atomicMin(distancesNext + nonzero.x, newDistance);
-                        unsigned slotid = (hash(nonzero.x, level) & (MAX_QUEUE_SIZE - 1));
+                        
                         auto coalesced = coalesced_threads();
+                        unsigned hashed = hash(nonzero.x, level);
+                        unsigned slotid = (((reduce(coalesced, hashed, bit_xor<unsigned>()) + coalesced.thread_rank())) & (MAX_QUEUE_SIZE - 1));
                         u32x2 slot = topkQueue[slotid];
                         if (newDistance < slot.x)
                         {
                             topkQueue[slotid] = {newDistance, nonzero.x};
                         }
+                        /*
+                        unsigned slotid = hash(nonzero.x, level) & (MAX_QUEUE_SIZE - 1);
+                        u32x2 slot = topkQueue[slotid];
+                        if (newDistance < slot.x)
+                        {
+                            topkQueue[slotid] = {newDistance, nonzero.x};
+                        }
+                        */
+                        /* DOUBLE PROBING
+                        unsigned slot1id = hash(nonzero.x, level) & (MAX_QUEUE_SIZE - 1);
+                        unsigned slot2id = hash(nonzero.x ^ 0xd1b54a35U, level) & (MAX_QUEUE_SIZE - 1);
+                        u32x2 slot1 = topkQueue[slot1id];
+                        u32x2 slot2 = topkQueue[slot2id];
+                        if (slot1.y == nonzero.x)
+                        {
+                            if (newDistance < slot1.x)
+                            {
+                                topkQueue[slot1id] = {newDistance, nonzero.x};
+                            }
+                        }
+                        else if (slot2.y == nonzero.x)
+                        {
+                            if (newDistance < slot2.x)
+                            {
+                                topkQueue[slot2id] = {newDistance, nonzero.x};
+                            }
+                        }
+                        else
+                        {
+                            if (slot1.x < slot2.x) // slot2 update
+                            {
+                                if (newDistance < slot2.x)
+                                {
+                                    topkQueue[slot2id] = {newDistance, nonzero.x};
+                                }
+                            }
+                            else // slot1 update
+                            {
+                                if (newDistance < slot1.x)
+                                {
+                                    topkQueue[slot1id] = {newDistance, nonzero.x};
+                                }
+                            }
+                        }
+                        */
 						#ifdef PROFILING
 						++relaxedCount;
 						#endif

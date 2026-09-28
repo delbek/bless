@@ -5,3 +5,4 @@ res/
 run_cluster.sh
 microbenchmarks/
 third_party/
+*.csv

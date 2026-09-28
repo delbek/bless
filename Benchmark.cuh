@@ -46,7 +46,8 @@ void Benchmark::main()
     SuiteSparseDownloader::MatrixFilter filter;
 
     filter.names = {
-        "GAP-kron"
+        "stokes",
+        "rgg_n_2_24_s0"
     };
 
     std::vector<SuiteSparseDownloader::MatrixInfo> matrices = downloader.getMatrices(filter);
@@ -89,18 +90,17 @@ void Benchmark::test()
     SuiteSparseDownloader::MatrixFilter filter;
 
     filter.names = {
-        "com-Friendster.mtx_weighted",
+        "com-Friendster.mtx_weighted"
+        /*
+        "nlpkkt240.mtx_weighted",
+        "it-2004.mtx_weighted",
         "GAP-twitter",
         "GAP-web",
-        "kmer_V1r.mtx_weighted",
-        "nlpkkt240.mtx_weighted",
-        "Spielman_k600.mtx_weighted",
         "uk-2005.mtx_weighted",
-        "webbase-2001.mtx_weighted",
         "GAP-kron",
-        "it-2004.mtx_weighted",
         "mawi_201512020330",
         "GAP-urand"
+        */
 
         /*
         "europe_osm.mtx_weighted",
@@ -178,7 +178,7 @@ double Benchmark::run(const Matrix& matrix)
     //csr->createDirectedWeightedGraph(matrix.filename + "_weighted.mtx");
 
     unsigned* inverse = csr->indegreeOrder();
-    unsigned source = inverse[5000];
+    unsigned source = inverse[5000]; // 37457414
     csr->sortAdjById();
 
     csr->createVirtualGraph(128);
@@ -230,7 +230,7 @@ double Benchmark::run(const Matrix& matrix)
 
     std::cout << "------------------------------------------" << std::endl;
     auto pstepping = bf.bellmanFordIntFilteredLazyVirtualFullCoherentPSteppingPersisting(source);
-    std::cout << "Filtered Lazy Virtual (Full Coherent) P-Stepping: " << pstepping.time * 1000 << " milliseconds." << std::endl;
+    std::cout << "Filtered Lazy Virtual (Full Coherent) P-Stepping Persisting: " << pstepping.time * 1000 << " milliseconds." << std::endl;
 
     /*
     std::cout << "------------------------------------------" << std::endl;

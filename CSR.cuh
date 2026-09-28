@@ -198,6 +198,10 @@ void CSR<T>::constructFromBinary(std::string filename)
 
     in.close();
 
+	std::cout << "Number of vertices: " << m_N << std::endl;
+	std::cout << "Number of edges: " << m_NNZ << std::endl;
+	std::cout << "Sparsity: " << std::fixed << static_cast<double>(m_NNZ) / (static_cast<double>(m_N) * static_cast<double>(m_N)) << std::endl;
+
 	m_VirtualRowPtrs = nullptr;
 	m_VirtualToReal = nullptr;
 	m_RealPtrs = nullptr;
