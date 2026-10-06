@@ -23,6 +23,7 @@ using namespace cooperative_groups;
 //#define PROFILING
 #define TEST
 constexpr unsigned MAX_QUEUE_SIZE = 524288 * 2;
+constexpr unsigned NUM_QUEUES = 16;
 constexpr unsigned SWITCHING_BOUND = MAX_QUEUE_SIZE;
 
 #define gpuErrchk(ans) { gpuAssert((ans), __FILE__, __LINE__); }
@@ -34,6 +35,47 @@ inline void gpuAssert(cudaError_t code, const char *file, int line, bool abort=t
         if (abort) exit(code);
     }
 }
+
+class CudaEventTimer
+{
+public:
+    CudaEventTimer(cudaStream_t stream = 0)
+    : m_Stream(stream)
+    {
+        gpuErrchk(cudaEventCreate(&m_Start))
+        gpuErrchk(cudaEventCreate(&m_Stop))
+    }
+
+    ~CudaEventTimer()
+    {
+        gpuErrchk(cudaEventDestroy(m_Start))
+        gpuErrchk(cudaEventDestroy(m_Stop))
+    }
+
+    CudaEventTimer(const CudaEventTimer&) = delete;
+    CudaEventTimer(CudaEventTimer&&) = delete;
+    CudaEventTimer& operator=(const CudaEventTimer&) = delete;
+	CudaEventTimer& operator=(CudaEventTimer&&) = delete;
+
+    void start()
+    {
+        gpuErrchk(cudaEventRecord(m_Start, m_Stream))
+    }
+
+    double stop()
+    {
+        gpuErrchk(cudaEventRecord(m_Stop, m_Stream))
+        gpuErrchk(cudaEventSynchronize(m_Stop))
+        float milliseconds;
+        gpuErrchk(cudaEventElapsedTime(&milliseconds, m_Start, m_Stop))
+        return static_cast<double>(milliseconds) * 0.001;
+    }
+
+private:
+    cudaEvent_t m_Start;
+    cudaEvent_t m_Stop;
+    cudaStream_t m_Stream;
+};
 
 __device__ __forceinline__ unsigned long long getTime()
 {

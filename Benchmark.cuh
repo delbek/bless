@@ -46,8 +46,7 @@ void Benchmark::main()
     SuiteSparseDownloader::MatrixFilter filter;
 
     filter.names = {
-        "stokes",
-        "rgg_n_2_24_s0"
+        "mawi_201512012345"
     };
 
     std::vector<SuiteSparseDownloader::MatrixInfo> matrices = downloader.getMatrices(filter);
@@ -90,22 +89,32 @@ void Benchmark::test()
     SuiteSparseDownloader::MatrixFilter filter;
 
     filter.names = {
-        "com-Friendster.mtx_weighted"
-        /*
-        "nlpkkt240.mtx_weighted",
+        //"nlpkkt160.mtx_weighted",
+        //"Freescale1.mtx_weighted",
+        //"mawi_201512012345.mtx_weighted",
+        //"com-LiveJournal.mtx_weighted",
+        //"indochina-2004.mtx_weighted",
+        //"soc-LiveJournal1.mtx_weighted",
+        //"uk-2002.mtx_weighted",
+        //"in-2004.mtx_weighted",
+        //"hollywood-2009.mtx_weighted",
+        //"arabic-2005.mtx_weighted",
+        //"eu-2005.mtx_weighted",
+        //"amazon-2008.mtx_weighted",
+        //"com-Orkut.mtx_weighted",
+        //"com-Youtube.mtx_weighted",
+        //"wb-edu.mtx_weighted",
+        //"patents.mtx_weighted",
+        
         "it-2004.mtx_weighted",
+        "com-Friendster.mtx_weighted",
+        "mawi_201512020330",
+        "GAP-kron",
+        "nlpkkt240.mtx_weighted",
         "GAP-twitter",
         "GAP-web",
         "uk-2005.mtx_weighted",
-        "GAP-kron",
-        "mawi_201512020330",
         "GAP-urand"
-        */
-
-        /*
-        "europe_osm.mtx_weighted",
-        "GAP-road"
-        */
     };
 
     std::vector<SuiteSparseDownloader::MatrixInfo> matrices;
@@ -232,7 +241,14 @@ double Benchmark::run(const Matrix& matrix)
     auto pstepping = bf.bellmanFordIntFilteredLazyVirtualFullCoherentPSteppingPersisting(source);
     std::cout << "Filtered Lazy Virtual (Full Coherent) P-Stepping Persisting: " << pstepping.time * 1000 << " milliseconds." << std::endl;
 
-    /*
+    std::cout << "------------------------------------------" << std::endl;
+    auto psteppingChained = bf.bellmanFordIntFilteredLazyVirtualFullCoherentPSteppingChainedPersisting(source);
+    std::cout << "Filtered Lazy Virtual (Full Coherent) P-Stepping Chained Persisting: " << psteppingChained.time * 1000 << " milliseconds." << std::endl;
+
+    std::cout << "------------------------------------------" << std::endl;
+    auto psteppingV2 = bf.bellmanFordIntFilteredLazyVirtualFullCoherentPSteppingV2Persisting(source);
+    std::cout << "Filtered Lazy Virtual (Full Coherent) P-Stepping V2 Persisting: " << psteppingV2.time * 1000 << " milliseconds." << std::endl;
+
     std::cout << "------------------------------------------" << std::endl;
     auto filteredLazyVirtualNotCoherent = bf.bellmanFordIntFilteredLazyVirtualNotCoherent(source);
     std::cout << "Filtered Lazy Virtual (Not Coherent): " << filteredLazyVirtualNotCoherent.time * 1000 << " milliseconds." << std::endl;
@@ -242,6 +258,7 @@ double Benchmark::run(const Matrix& matrix)
     auto filteredLazyVirtualHybridCoherent = bf.bellmanFordIntFilteredLazyVirtualHybridCoherent(source);
     std::cout << "Filtered Lazy Virtual (Hybrid Coherent): " << filteredLazyVirtualHybridCoherent.time * 1000 << " milliseconds." << std::endl;
 
+    /*
     std::cout << "------------------------------------------" << std::endl;
     auto nearFar = ds.nearFar(source);
     std::cout << "Near Far: " << nearFar.time * 1000 << " milliseconds." << std::endl;
@@ -253,9 +270,11 @@ double Benchmark::run(const Matrix& matrix)
     verifyCorrectness(csr->getN(), filtered.distances, filteredLazyVirtualFullCoherent.distances);
     verifyCorrectness(csr->getN(), filtered.distances, filteredLazyVirtualFullCoherentSkipperPersisting.distances);
     verifyCorrectness(csr->getN(), filtered.distances, pstepping.distances);
-    /*
+    verifyCorrectness(csr->getN(), filtered.distances, psteppingChained.distances);
+    verifyCorrectness(csr->getN(), filtered.distances, psteppingV2.distances);
     verifyCorrectness(csr->getN(), filtered.distances, filteredLazyVirtualNotCoherent.distances);
     verifyCorrectness(csr->getN(), filtered.distances, filteredLazyVirtualHybridCoherent.distances);
+    /*
     verifyCorrectness(csr->getN(), filtered.distances, nearFar.distances);
     */
 
@@ -277,9 +296,11 @@ double Benchmark::run(const Matrix& matrix)
     delete[] filteredLazyVirtualFullCoherent.distances;
     delete[] filteredLazyVirtualFullCoherentSkipperPersisting.distances;
     delete[] pstepping.distances;
-    /*
+    delete[] psteppingChained.distances;
+    delete[] psteppingV2.distances;
     delete[] filteredLazyVirtualNotCoherent.distances;
     delete[] filteredLazyVirtualHybridCoherent.distances;
+    /*
     delete[] nearFar.distances;
     */
 

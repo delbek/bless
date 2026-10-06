@@ -792,6 +792,421 @@ namespace BellmanFordKernels
         #endif
     }
 
+    __global__ void psteppingChained(   const unsigned* const __restrict__ nPtr,
+                                        const unsigned* const __restrict__ virtualRowPtrs,
+                                        const u32x2* const __restrict__ nonzeros,
+                                        const unsigned* const __restrict__ virtualToReal,
+                                        const unsigned* const __restrict__ realPtrs,
+                                        unsigned* const __restrict__ distances,
+                                        unsigned* const __restrict__ distancesNext,
+                                        u32x2* const __restrict__ topkQueues,
+                                        unsigned* const __restrict__ numEnqueuedPtr,
+                                        unsigned* const __restrict__ frontier,
+                                        unsigned* const __restrict__ frontierInitialSize,
+                                        unsigned* const __restrict__ frontierNextSize,
+                                        BellmanFordPerformance* const __restrict__ performance)
+    {
+        auto warp = coalesced_threads();
+        auto grid = this_grid();
+        const unsigned threadID = blockIdx.x * blockDim.x + threadIdx.x;
+        const unsigned noThreads = gridDim.x * blockDim.x;
+
+        const unsigned virtualWarpSize = WARP_SIZE;
+        const unsigned noWarps = noThreads / virtualWarpSize;
+        const unsigned warpID = threadID / virtualWarpSize;
+        const unsigned laneID = threadID % virtualWarpSize;
+
+        unsigned n = *nPtr;
+
+        unsigned currentQueueIdx = 0;
+
+        unsigned currQueueSize = loadL1normalL2stream(frontierInitialSize);
+        unsigned level = 0;
+        while (currQueueSize != 0)
+        {
+            #ifdef PROFILING
+            if (threadID == 0)
+            {
+                performance->levelTime[performance->noLevels] = getTime();
+                performance->numFrontiers[performance->noLevels] = currQueueSize;
+                ++performance->noLevels;
+            }
+            unsigned relaxedCount = 0;
+            unsigned skippedCount = 0;
+            #endif
+            for (unsigned i = warpID; i < currQueueSize; i += noWarps)
+            {
+                unsigned virtualID = loadL1normalL2stream(frontier + i);
+                unsigned realID = loadL1normalL2stream(virtualToReal + virtualID);
+                unsigned distance = __ldcg(distancesNext + realID);
+
+                unsigned s = loadL1normalL2stream(virtualRowPtrs + virtualID);
+                unsigned e = loadL1normalL2stream(virtualRowPtrs + virtualID + 1);
+
+                for (unsigned ptr = s + laneID; ptr < e; ptr += virtualWarpSize)
+                {
+                    u32x2 nonzero = nonzeros[ptr];
+                    unsigned newDistance = distance + nonzero.y;
+                    #ifdef TEST
+                    unsigned oldDistance = __ldcg(distancesNext + nonzero.x);
+                    if (newDistance < oldDistance)
+                    {
+                    	atomicMin(distancesNext + nonzero.x, newDistance);
+                        
+                        u32x2 replace = {newDistance, nonzero.x};
+                        for (unsigned q = 0; q < NUM_QUEUES; ++q)
+                        {
+                            unsigned qidx = ((q + currentQueueIdx) & (NUM_QUEUES - 1));
+
+                            auto coalesced = coalesced_threads();
+                            unsigned hashed = hash(nonzero.x, level);
+                            unsigned slotid = (((reduce(coalesced, hashed, bit_xor<unsigned>()) + coalesced.thread_rank())) & (MAX_QUEUE_SIZE - 1));
+                            u32x2 slot = topkQueues[qidx * MAX_QUEUE_SIZE + slotid];
+                            
+                            if (replace.x < slot.x)
+                            {
+                                topkQueues[qidx * MAX_QUEUE_SIZE + slotid] = replace;
+                                if (slot.y == UNSIGNED_MAX)
+                                {
+                                    break;
+                                }
+                                else
+                                {
+                                    replace = slot;
+                                }
+                            }
+                        }
+						#ifdef PROFILING
+						++relaxedCount;
+						#endif
+                    }
+                    #else
+                    updatedThreshold = distance;
+                    atomicMin(distancesNext + nonzero.x, newDistance);
+                    #ifdef PROFILING
+                    ++relaxedCount;
+                    #endif
+                    #endif
+                }
+            }
+            if (threadID == 0)
+            {
+                __stcg(frontierNextSize, 0);
+            }
+            #ifdef PROFILING
+            atomicAdd(performance->numRelaxations + level, relaxedCount);
+            if (warp.thread_rank() == 0) atomicAdd(performance->numSkipped + level, skippedCount);
+            #endif
+
+            grid.sync();
+
+            #ifdef PROFILING
+            if (threadID == 0)
+            {
+                performance->lazyCost[performance->noLevels] = getTime();
+            }
+            unsigned noReal = 0;
+            unsigned config;
+            #endif
+
+            #ifdef PROFILING
+            config = 0;
+            #endif
+
+            unsigned numEnqueued;
+            for (unsigned q = 0; q < NUM_QUEUES; ++q)
+            {
+                numEnqueued = 0;
+
+                unsigned qidx = ((q + currentQueueIdx) & (NUM_QUEUES - 1));
+                for (unsigned i = threadID; i < MAX_QUEUE_SIZE; i += noThreads)
+                {
+                    u32x2 slot = topkQueues[qidx * MAX_QUEUE_SIZE + i];
+                    if (slot.y != UNSIGNED_MAX)
+                    {
+                        unsigned distanceCurr = loadL1bypassL2stream(distances + slot.y);
+                        unsigned distanceNext = __ldcg(distancesNext + slot.y);
+
+                        topkQueues[qidx * MAX_QUEUE_SIZE + i] = {UNSIGNED_MAX, UNSIGNED_MAX};
+                        if (distanceCurr != distanceNext)
+                        {
+                            storeL1bypassL2stream(distances + slot.y, distanceNext);
+                            ++numEnqueued;
+
+                            #ifdef PROFILING
+                            ++noReal;
+                            #endif
+
+                            unsigned start = loadL1bypassL2stream(realPtrs + slot.y);
+                            unsigned end = loadL1bypassL2stream(realPtrs + slot.y + 1);
+                            unsigned scan = end - start;
+                            if (scan)
+                            {
+                                auto coalesced = coalesced_threads();
+                                for (unsigned stride = 1; stride < coalesced.size(); stride <<= 1)
+                                {
+                                    unsigned from = coalesced.shfl_up(scan, stride);
+                                    if (coalesced.thread_rank() >= stride) scan += from;
+                                }
+                                unsigned base = 0;
+                                if (coalesced.thread_rank() == coalesced.size() - 1)
+                                {
+                                    base = atomicAdd(frontierNextSize, scan);
+                                }
+                                base = coalesced.shfl(base, coalesced.size() - 1);
+                                for (unsigned vid = start; vid < end; ++vid)
+                                {
+                                    __stcg(frontier + base + --scan, vid);
+                                }
+                            }
+                        }
+                    }
+                }
+                numEnqueued = reduce(warp, numEnqueued, plus<unsigned>());
+                grid.sync();
+                if (warp.thread_rank() == 0)
+                {
+                    atomicAdd(numEnqueuedPtr, numEnqueued);
+                }
+                grid.sync();
+                numEnqueued = *numEnqueuedPtr;
+                if (numEnqueued >= SWITCHING_BOUND)
+                {
+                    currentQueueIdx = ((qidx + 1) & (NUM_QUEUES - 1));
+                    break;
+                }
+            }
+            if (numEnqueued < SWITCHING_BOUND)
+            {
+                currentQueueIdx = 0;
+                grid.sync();
+                #ifdef PROFILING
+                config = 2;
+                #endif
+                for (unsigned i = threadID; i < n; i += noThreads)
+                {
+                    unsigned distanceCurr = loadL1bypassL2stream(distances + i);
+                    unsigned distanceNext = __ldcg(distancesNext + i);
+                    if (distanceCurr != distanceNext)
+                    {
+                        storeL1bypassL2stream(distances + i, distanceNext);
+
+                        #ifdef PROFILING
+                        ++noReal;
+                        #endif
+
+                        unsigned start = loadL1bypassL2stream(realPtrs + i);
+                        unsigned end = loadL1bypassL2stream(realPtrs + i + 1);
+                        unsigned scan = end - start;
+                        if (scan)
+                        {
+                            auto coalesced = coalesced_threads();
+                            for (unsigned stride = 1; stride < coalesced.size(); stride <<= 1)
+                            {
+                                unsigned from = coalesced.shfl_up(scan, stride);
+                                if (coalesced.thread_rank() >= stride) scan += from;
+                            }
+                            unsigned base = 0;
+                            if (coalesced.thread_rank() == coalesced.size() - 1)
+                            {
+                                base = atomicAdd(frontierNextSize, scan);
+                            }
+                            base = coalesced.shfl(base, coalesced.size() - 1);
+                            for (unsigned vid = start; vid < end; ++vid)
+                            {
+                                __stcg(frontier + base + --scan, vid);
+                            }
+                        }
+                    }
+                }
+            }
+            grid.sync();
+            if (threadID == 0) storeL1bypassL2stream(numEnqueuedPtr, 0);
+            currQueueSize = loadL1normalL2stream(frontierNextSize);
+            #ifdef PROFILING
+            noReal = reduce(warp, noReal, plus<unsigned>());
+            if (currQueueSize != 0 && warp.thread_rank() == 0) atomicAdd(performance->numRealFrontiers + performance->noLevels, noReal);
+            if (threadID == 0) performance->config[performance->noLevels - 1] = config;
+            if (threadID == 0) performance->numDeferredVertices[performance->noLevels - 1] = numEnqueued;
+            #endif
+            grid.sync();
+            ++level;
+        }
+        #ifdef PROFILING
+        if (threadID == 0)
+        {
+            performance->levelTime[performance->noLevels] = getTime();
+        }
+        #endif
+    }
+
+    __global__ void psteppingV2(const unsigned* const __restrict__ nPtr,
+                                const unsigned* const __restrict__ virtualRowPtrs,
+                                const u32x2* const __restrict__ nonzeros,
+                                const unsigned* const __restrict__ virtualToReal,
+                                const unsigned* const __restrict__ realPtrs,
+                                unsigned* const __restrict__ distances,
+                                unsigned* const __restrict__ distancesNext,
+                                u32x2* const __restrict__ topkQueue,
+                                unsigned* const __restrict__ frontier,
+                                unsigned* const __restrict__ frontierInitialSize,
+                                unsigned* const __restrict__ frontierNextSize,
+                                BellmanFordPerformance* const __restrict__ performance)
+    {
+        auto warp = coalesced_threads();
+        auto grid = this_grid();
+        const unsigned threadID = blockIdx.x * blockDim.x + threadIdx.x;
+        const unsigned noThreads = gridDim.x * blockDim.x;
+
+        const unsigned virtualWarpSize = WARP_SIZE;
+        const unsigned noWarps = noThreads / virtualWarpSize;
+        const unsigned warpID = threadID / virtualWarpSize;
+        const unsigned laneID = threadID % virtualWarpSize;
+
+        unsigned n = *nPtr;
+
+        unsigned currQueueSize = loadL1normalL2stream(frontierInitialSize);
+        unsigned level = 0;
+        while (currQueueSize != 0)
+        {
+            #ifdef PROFILING
+            if (threadID == 0)
+            {
+                performance->levelTime[performance->noLevels] = getTime();
+                performance->numFrontiers[performance->noLevels] = currQueueSize;
+                ++performance->noLevels;
+            }
+            unsigned relaxedCount = 0;
+            unsigned skippedCount = 0;
+            #endif
+            for (unsigned i = warpID; i < currQueueSize; i += noWarps)
+            {
+                unsigned virtualID = loadL1normalL2stream(frontier + i);
+                unsigned realID = loadL1normalL2stream(virtualToReal + virtualID);
+                unsigned distance = __ldcg(distancesNext + realID);
+
+                unsigned s = loadL1normalL2stream(virtualRowPtrs + virtualID);
+                unsigned e = loadL1normalL2stream(virtualRowPtrs + virtualID + 1);
+                
+                for (unsigned ptr = s + laneID; ptr < e; ptr += virtualWarpSize)
+                {
+                    u32x2 nonzero = nonzeros[ptr];
+                    unsigned newDistance = distance + nonzero.y;
+                    #ifdef TEST
+                    unsigned oldDistance = __ldcg(distancesNext + nonzero.x);
+                    if (newDistance < oldDistance)
+                    {
+                    	atomicMin(distancesNext + nonzero.x, newDistance);
+						#ifdef PROFILING
+						++relaxedCount;
+						#endif
+                    }
+                    #else
+                    updatedThreshold = distance;
+                    atomicMin(distancesNext + nonzero.x, newDistance);
+                    #ifdef PROFILING
+                    ++relaxedCount;
+                    #endif
+                    #endif
+                }
+            }
+            if (threadID == 0)
+            {
+                __stcg(frontierNextSize, 0);
+            }
+            #ifdef PROFILING
+            atomicAdd(performance->numRelaxations + level, relaxedCount);
+            if (warp.thread_rank() == 0) atomicAdd(performance->numSkipped + level, skippedCount);
+            #endif
+
+            grid.sync();
+
+            #ifdef PROFILING
+            if (threadID == 0)
+            {
+                performance->lazyCost[performance->noLevels] = getTime();
+            }
+            unsigned noReal = 0;
+            unsigned config;
+            #endif
+
+            #ifdef PROFILING
+            config = 0;
+            #endif
+
+            for (unsigned i = threadID; i < n; i += noThreads)
+            {
+                unsigned distanceCurr = loadL1bypassL2stream(distances + i);
+                unsigned distanceNext = __ldcg(distancesNext + i);
+                if (distanceCurr != distanceNext)
+                {
+                    auto coalesced = coalesced_threads();
+                    unsigned hashed = hash(i, level);
+                    unsigned slotid = (((reduce(coalesced, hashed, bit_xor<unsigned>()) + coalesced.thread_rank())) & (MAX_QUEUE_SIZE - 1));
+                    u32x2 slot = topkQueue[slotid];
+                    if (distanceNext < slot.x)
+                    {
+                        topkQueue[slotid] = {distanceNext, i};
+                    }
+                }
+            }
+
+            grid.sync();
+
+            for (unsigned i = threadID; i < MAX_QUEUE_SIZE; i += noThreads)
+            {
+                u32x2 slot = topkQueue[i];
+                if (slot.y != UNSIGNED_MAX)
+                {
+                    topkQueue[i] = {UNSIGNED_MAX, UNSIGNED_MAX};
+                    storeL1bypassL2stream(distances + slot.y, slot.x);
+
+                    #ifdef PROFILING
+                    ++noReal;
+                    #endif
+
+                    unsigned start = loadL1bypassL2stream(realPtrs + slot.y);
+                    unsigned end = loadL1bypassL2stream(realPtrs + slot.y + 1);
+                    unsigned scan = end - start;
+                    if (scan)
+                    {
+                        auto coalesced = coalesced_threads();
+                        for (unsigned stride = 1; stride < coalesced.size(); stride <<= 1)
+                        {
+                            unsigned from = coalesced.shfl_up(scan, stride);
+                            if (coalesced.thread_rank() >= stride) scan += from;
+                        }
+                        unsigned base = 0;
+                        if (coalesced.thread_rank() == coalesced.size() - 1)
+                        {
+                            base = atomicAdd(frontierNextSize, scan);
+                        }
+                        base = coalesced.shfl(base, coalesced.size() - 1);
+                        for (unsigned vid = start; vid < end; ++vid)
+                        {
+                            __stcg(frontier + base + --scan, vid);
+                        }
+                    }
+                }
+            }
+            grid.sync();
+            currQueueSize = loadL1normalL2stream(frontierNextSize);
+            #ifdef PROFILING
+            noReal = reduce(warp, noReal, plus<unsigned>());
+            if (currQueueSize != 0 && warp.thread_rank() == 0) atomicAdd(performance->numRealFrontiers + performance->noLevels, noReal);
+            if (threadID == 0) performance->config[performance->noLevels - 1] = config;
+            #endif
+            grid.sync();
+            ++level;
+        }
+        #ifdef PROFILING
+        if (threadID == 0)
+        {
+            performance->levelTime[performance->noLevels] = getTime();
+        }
+        #endif
+    }
+
     __global__ void integerBellmanFordFilteredLazyVirtualNotCoherent(   const unsigned* const __restrict__ nPtr,
                                                                         const unsigned* const __restrict__ virtualRowPtrs,
                                                                         const u32x2* const __restrict__ nonzeros,

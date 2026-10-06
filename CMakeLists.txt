@@ -4,6 +4,9 @@ project(shortest)
 # C++
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CUDA_STANDARD 20)
+set(CMAKE_CUDA_STANDARD_REQUIRED ON)
 #
 
 # OpenMP
@@ -52,6 +55,6 @@ if(MPI_FOUND)
 endif()
 
 target_compile_options(shortest PRIVATE
-  $<$<COMPILE_LANGUAGE:CXX>:-O3 -g -std=c++20>
-  $<$<COMPILE_LANGUAGE:CUDA>:-O3 --generate-line-info --std=c++20 -Xptxas=-v>
+  "$<$<COMPILE_LANGUAGE:CXX>:-O3>"
+  "$<$<COMPILE_LANGUAGE:CUDA>:-O3;--generate-line-info;-Xptxas=-O3,-v>"
 )
