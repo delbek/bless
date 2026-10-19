@@ -42,6 +42,7 @@ public:
 	unsigned findPseudoPeripheralNode(unsigned noTrials, unsigned startNode);
 	unsigned* rcm();
 	std::vector<std::pair<unsigned, unsigned>> computeIndegrees();
+	CSR<T>* getCSC();
 
 	// for virtual graph
 	[[nodiscard]] inline unsigned& getVirtualN() {return m_VirtualN;}
@@ -620,6 +621,60 @@ unsigned* CSR<T>::rcm()
 	applyPermutation(inversePermutation);
 
 	return inversePermutation;
+}
+
+template <class T>
+CSR<T>* CSR<T>::getCSC() // sorted CSC output by id
+{
+	CSR* csc = new CSR;
+
+	csc->m_N = m_N;
+	csc->m_NNZ = m_NNZ;
+	csc->m_RowPtrs = new unsigned[m_N + 1];
+	csc->m_Cols = new unsigned[m_NNZ];
+	csc->m_Vals = new T[m_NNZ];
+	
+	csc->m_VirtualRowPtrs = nullptr;
+	csc->m_VirtualToReal = nullptr;
+	csc->m_RealPtrs = nullptr;
+
+	unsigned* colPtrs = csc->m_RowPtrs;
+	unsigned* rows = csc->m_Cols;
+	T* vals = csc->m_Vals;
+
+	std::fill(colPtrs, colPtrs + m_N + 1, 0);
+	for (unsigned i = 0; i < m_N; ++i)
+	{
+		for (unsigned nnz = m_RowPtrs[i]; nnz < m_RowPtrs[i + 1]; ++nnz)
+		{
+			unsigned j = m_Cols[nnz];
+			++colPtrs[j + 1];
+		}
+	}
+
+	for (unsigned j = 0; j < m_N; ++j)
+	{
+		colPtrs[j + 1] += colPtrs[j];
+	}
+
+	for (unsigned i = 0; i < m_N; ++i)
+	{
+		for (unsigned nnz = m_RowPtrs[i]; nnz < m_RowPtrs[i + 1]; ++nnz)
+		{
+			unsigned j = m_Cols[nnz];
+			unsigned ptr = colPtrs[j]++;
+			rows[ptr] = i;
+			vals[ptr] = m_Vals[nnz];
+		}
+	}
+
+	for (unsigned j = m_N; j > 0; --j)
+	{
+		colPtrs[j] = colPtrs[j - 1];
+	}
+	colPtrs[0] = 0;
+
+	return csc;
 }
 
 template <class T>

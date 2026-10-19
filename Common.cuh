@@ -21,8 +21,9 @@ using namespace cooperative_groups;
 #define UNSIGNED_MAX 4294967295
 #define UNSIGNED_LONG_MAX 18446744073709551615
 //#define PROFILING
-#define TEST
-constexpr unsigned MAX_QUEUE_SIZE = 524288 * 2;
+constexpr unsigned MAX_QUEUE_SIZE = 1048576;
+constexpr unsigned MAX_FACTOR = 16;
+constexpr unsigned ALLOCATION_SIZE = 33554432;
 constexpr unsigned NUM_QUEUES = 16;
 constexpr unsigned SWITCHING_BOUND = MAX_QUEUE_SIZE;
 

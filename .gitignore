@@ -6,3 +6,6 @@ run_cluster.sh
 microbenchmarks/
 third_party/
 *.csv
+q/
+*.out
+*.err
