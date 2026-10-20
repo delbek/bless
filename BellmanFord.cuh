@@ -1660,11 +1660,18 @@ ShortestPathResult BellmanFord::bellmanFordIntFilteredLazyVirtualFullCoherentPSt
     unsigned* virtualToReal = csr->getVirtualToReal();
     unsigned* realPtrs = csr->getRealPtrs();
 
+    CSR<unsigned>* csc = csr->getCSC();
+    unsigned* cscColPtrs = csc->getRowPtrs();
+
     u32x2* nonzeros = new u32x2[nnz];
+    u32x2* cscNonzeros = new u32x2[nnz];
     for (unsigned i = 0; i < nnz; ++i)
     {
         nonzeros[i].x = csr->getCols()[i];
         nonzeros[i].y = csr->getVals()[i];
+
+        cscNonzeros[i].x = csc->getCols()[i];
+        cscNonzeros[i].y = csc->getVals()[i];
     }
     
     ShortestPathResult result;
@@ -1698,43 +1705,50 @@ ShortestPathResult BellmanFord::bellmanFordIntFilteredLazyVirtualFullCoherentPSt
                                                 0))
 
     unsigned* d_N;
-    unsigned* d_CSRVirtualRowPtrs;
+    unsigned* d_VirtualRowPtrs;
     u32x2* d_Nonzeros;
-    unsigned* d_CSRVirtualToReal;
-    unsigned* d_CSRRealPtrs;
+    unsigned* d_VirtualToReal;
+    unsigned* d_RealPtrs;
+    unsigned* d_CSCColPtrs;
+    u32x2* d_CSCNonzeros;
     unsigned* d_Distances;
     unsigned* d_DistancesNext;
     u32x2* d_TopkQueue;
     unsigned* d_Frontier;
     unsigned* d_FrontierInitialSize;
     unsigned* d_FrontierNextSize;
-    unsigned* d_Parents;
-
-    unsigned* parents = new unsigned[n];
-    std::fill(parents, parents + n, UNSIGNED_MAX);
+    unsigned* d_Delta;
+    unsigned* d_NoSettled;
+    unsigned* d_PullCont;
 
     gpuErrchk(cudaMalloc(&d_N, sizeof(unsigned)))    
-    gpuErrchk(cudaMalloc(&d_CSRVirtualRowPtrs, sizeof(unsigned) * (virtualN + 1)))
+    gpuErrchk(cudaMalloc(&d_VirtualRowPtrs, sizeof(unsigned) * (virtualN + 1)))
     gpuErrchk(cudaMalloc(&d_Nonzeros, sizeof(u32x2) * nnz))
-    gpuErrchk(cudaMalloc(&d_CSRVirtualToReal, sizeof(unsigned) * virtualN))
-    gpuErrchk(cudaMalloc(&d_CSRRealPtrs, sizeof(unsigned) * (n + 1)))
+    gpuErrchk(cudaMalloc(&d_VirtualToReal, sizeof(unsigned) * virtualN))
+    gpuErrchk(cudaMalloc(&d_RealPtrs, sizeof(unsigned) * (n + 1)))
+    gpuErrchk(cudaMalloc(&d_CSCColPtrs, sizeof(unsigned) * (n + 1)))
+    gpuErrchk(cudaMalloc(&d_CSCNonzeros, sizeof(u32x2) * nnz))
     gpuErrchk(cudaMalloc(&d_Distances, sizeof(unsigned) * n))
     gpuErrchk(cudaMalloc(&d_DistancesNext, sizeof(unsigned) * n))
     gpuErrchk(cudaMalloc(&d_TopkQueue, sizeof(u32x2) * MAX_QUEUE_SIZE))
-    gpuErrchk(cudaMalloc(&d_Frontier, sizeof(unsigned) * virtualN))
+    gpuErrchk(cudaMalloc(&d_Frontier, sizeof(unsigned) * std::max(virtualN, n)))
     gpuErrchk(cudaMalloc(&d_FrontierInitialSize, sizeof(unsigned)))
     gpuErrchk(cudaMalloc(&d_FrontierNextSize, sizeof(unsigned)))
-    gpuErrchk(cudaMalloc(&d_Parents, sizeof(unsigned) * n))
+    gpuErrchk(cudaMalloc(&d_Delta, sizeof(unsigned)))
+    gpuErrchk(cudaMalloc(&d_NoSettled, sizeof(unsigned)))
+    gpuErrchk(cudaMalloc(&d_PullCont, sizeof(unsigned)))
 
     gpuErrchk(cudaMemcpy(d_N, &n, sizeof(unsigned), cudaMemcpyHostToDevice))
-    gpuErrchk(cudaMemcpy(d_CSRVirtualRowPtrs, virtualRowPtrs, sizeof(unsigned) * (virtualN + 1), cudaMemcpyHostToDevice))
+    gpuErrchk(cudaMemcpy(d_VirtualRowPtrs, virtualRowPtrs, sizeof(unsigned) * (virtualN + 1), cudaMemcpyHostToDevice))
     gpuErrchk(cudaMemcpy(d_Nonzeros, nonzeros, sizeof(u32x2) * nnz, cudaMemcpyHostToDevice))
-    gpuErrchk(cudaMemcpy(d_CSRVirtualToReal, virtualToReal, sizeof(unsigned) * virtualN, cudaMemcpyHostToDevice))
-    gpuErrchk(cudaMemcpy(d_CSRRealPtrs, realPtrs, sizeof(unsigned) * (n + 1), cudaMemcpyHostToDevice))
+    gpuErrchk(cudaMemcpy(d_VirtualToReal, virtualToReal, sizeof(unsigned) * virtualN, cudaMemcpyHostToDevice))
+    gpuErrchk(cudaMemcpy(d_RealPtrs, realPtrs, sizeof(unsigned) * (n + 1), cudaMemcpyHostToDevice))
+    gpuErrchk(cudaMemcpy(d_CSCColPtrs, cscColPtrs, sizeof(unsigned) * (n + 1), cudaMemcpyHostToDevice))
+    gpuErrchk(cudaMemcpy(d_CSCNonzeros, cscNonzeros, sizeof(u32x2) * nnz, cudaMemcpyHostToDevice))
     gpuErrchk(cudaMemcpy(d_Distances, result.distances, sizeof(unsigned) * n, cudaMemcpyHostToDevice))
     gpuErrchk(cudaMemcpy(d_DistancesNext, result.distances, sizeof(unsigned) * n, cudaMemcpyHostToDevice))
-    gpuErrchk(cudaMemcpy(d_Parents, parents, sizeof(unsigned) * n, cudaMemcpyHostToDevice))
-    delete[] parents;
+
+    gpuErrchk(cudaMemset(d_PullCont, 0, sizeof(unsigned)))
 
     u32x2* topkQueue = new u32x2[MAX_QUEUE_SIZE];
     u32x2 reset = {UNSIGNED_MAX, UNSIGNED_MAX};
@@ -1784,23 +1798,27 @@ ShortestPathResult BellmanFord::bellmanFordIntFilteredLazyVirtualFullCoherentPSt
         &launchConfig,
         kernelPtr,
         d_N,
-        d_CSRVirtualRowPtrs,
+        d_VirtualRowPtrs,
         d_Nonzeros,
-        d_CSRVirtualToReal,
-        d_CSRRealPtrs,
+        d_VirtualToReal,
+        d_RealPtrs,
+        d_CSCColPtrs,
+        d_CSCNonzeros,
         d_Distances,
         d_DistancesNext,
         d_TopkQueue,
         d_Frontier,
         d_FrontierInitialSize,
         d_FrontierNextSize,
-        d_Parents,
+        d_Delta,
+        d_NoSettled,
+        d_PullCont,
         d_Performance))
     gpuErrchk(cudaPeekAtLastError())
     gpuErrchk(cudaDeviceSynchronize())
     result.time = timer.stop();
 
-    gpuErrchk(cudaMemcpy(result.distances, d_Distances, sizeof(unsigned) * n, cudaMemcpyDeviceToHost))
+    gpuErrchk(cudaMemcpy(result.distances, d_DistancesNext, sizeof(unsigned) * n, cudaMemcpyDeviceToHost))
 
     // performance results
     auto performance = BellmanFordKernels::getPerformanceToHost(d_Performance);
@@ -1839,7 +1857,7 @@ ShortestPathResult BellmanFord::bellmanFordIntFilteredLazyVirtualFullCoherentPSt
             default:
                 break;
         };
-        std::cout << std::fixed << "LEVEL: " << i << " - Took: " << took << " - No Virtual Frontiers: " << noFrontiers << " - No Real Frontiers: " << noRealFrontiers << " - No Path Change: " << performance.numPathChange[i] << " - No Distance Change: " << performance.numDistanceChange[i] << " - Num Eliminated: " << performance.numEliminated[i] << " - Config: " << configStr << " - No Relaxations: " << performance.numRelaxations[i] << " - Lazy Cost: " << lazyTook << std::endl;
+        std::cout << std::fixed << "LEVEL: " << i << " - Took: " << took << " - No Virtual Frontiers: " << noFrontiers << " - No Real Frontiers: " << noRealFrontiers << " - No Path Change: " << performance.numPathChange[i] << " - No Distance Change: " << performance.numDistanceChange[i] << " - Num Settled: " << performance.numSettled[i] << " - Config: " << configStr << " - No Relaxations: " << performance.numRelaxations[i] << " - Lazy Cost: " << lazyTook << std::endl;
         totalFrontiers += noFrontiers;
         totalRealFrontiers += noRealFrontiers;
         totalRelax += performance.numRelaxations[i];
@@ -1858,19 +1876,22 @@ ShortestPathResult BellmanFord::bellmanFordIntFilteredLazyVirtualFullCoherentPSt
     gpuErrchk(cudaDeviceSetLimit(cudaLimitPersistingL2CacheSize, 0));
 
     gpuErrchk(cudaFree(d_N))
-    gpuErrchk(cudaFree(d_CSRVirtualRowPtrs))
+    gpuErrchk(cudaFree(d_VirtualRowPtrs))
+    gpuErrchk(cudaFree(d_CSCColPtrs))
     gpuErrchk(cudaFree(d_Nonzeros))
-    gpuErrchk(cudaFree(d_CSRVirtualToReal))
-    gpuErrchk(cudaFree(d_CSRRealPtrs))
+    gpuErrchk(cudaFree(d_CSCNonzeros))
+    gpuErrchk(cudaFree(d_VirtualToReal))
+    gpuErrchk(cudaFree(d_RealPtrs))
     gpuErrchk(cudaFree(d_Distances))
     gpuErrchk(cudaFree(d_DistancesNext))
     gpuErrchk(cudaFree(d_TopkQueue))
     gpuErrchk(cudaFree(d_Frontier))
     gpuErrchk(cudaFree(d_FrontierInitialSize))
     gpuErrchk(cudaFree(d_FrontierNextSize))
-    gpuErrchk(cudaFree(d_Parents))
+    gpuErrchk(cudaFree(d_Delta))
 
     delete[] nonzeros;
+    delete[] cscNonzeros;
 
     return result;
 }

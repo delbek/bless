@@ -110,10 +110,10 @@ void Benchmark::test()
         "GAP-twitter",
         "GAP-kron",
         "GAP-urand",
+        "GAP-web",
         "mawi_201512020330",
         "it-2004.mtx_weighted",
         "nlpkkt240.mtx_weighted",
-        "GAP-web",
         "uk-2005.mtx_weighted"
     };
 

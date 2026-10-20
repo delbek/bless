@@ -20,7 +20,7 @@ using namespace cooperative_groups;
 #define WARP_SIZE 32
 #define UNSIGNED_MAX 4294967295
 #define UNSIGNED_LONG_MAX 18446744073709551615
-//#define PROFILING
+#define PROFILING
 constexpr unsigned MAX_QUEUE_SIZE = 1048576;
 constexpr unsigned MAX_FACTOR = 16;
 constexpr unsigned ALLOCATION_SIZE = 33554432;
