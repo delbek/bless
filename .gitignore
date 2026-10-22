@@ -9,3 +9,4 @@ third_party/
 q/
 *.out
 *.err
+*.txt

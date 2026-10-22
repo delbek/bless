@@ -252,10 +252,18 @@ double Benchmark::run(const Matrix& matrix)
     std::cout << "Filtered Lazy Virtual (Full Coherent) P-Stepping V2 Persisting: " << psteppingV2.time * 1000 << " milliseconds." << std::endl;
 
     std::cout << "------------------------------------------" << std::endl;
+    auto psteppingV2IndegreeAtomic = bf.bellmanFordIntFilteredLazyVirtualFullCoherentPSteppingV2IndegreeAtomicPersisting(source);
+    std::cout << "Filtered Lazy Virtual (Full Coherent) P-Stepping V2 Indegree Atomic Persisting: " << psteppingV2IndegreeAtomic.time * 1000 << " milliseconds." << std::endl;
+
+    /*
+    std::cout << "------------------------------------------" << std::endl;
     auto psteppingV2Switching = bf.bellmanFordIntFilteredLazyVirtualFullCoherentPSteppingV2SwitchingPersisting(source);
     std::cout << "Filtered Lazy Virtual (Full Coherent) P-Stepping V2 Switching Persisting: " << psteppingV2Switching.time * 1000 << " milliseconds." << std::endl;
 
-    /*
+    std::cout << "------------------------------------------" << std::endl;
+    auto psteppingV2Parent = bf.bellmanFordIntFilteredLazyVirtualFullCoherentPSteppingV2ParentPersisting(source);
+    std::cout << "Filtered Lazy Virtual (Full Coherent) P-Stepping V2 Parent Persisting: " << psteppingV2Parent.time * 1000 << " milliseconds." << std::endl;
+
     std::cout << "------------------------------------------" << std::endl;
     auto filteredLazyVirtualNotCoherent = bf.bellmanFordIntFilteredLazyVirtualNotCoherent(source);
     std::cout << "Filtered Lazy Virtual (Not Coherent): " << filteredLazyVirtualNotCoherent.time * 1000 << " milliseconds." << std::endl;
@@ -264,9 +272,7 @@ double Benchmark::run(const Matrix& matrix)
     csr->markCoherentVertices();
     auto filteredLazyVirtualHybridCoherent = bf.bellmanFordIntFilteredLazyVirtualHybridCoherent(source);
     std::cout << "Filtered Lazy Virtual (Hybrid Coherent): " << filteredLazyVirtualHybridCoherent.time * 1000 << " milliseconds." << std::endl;
-    */
-
-    /*
+    
     std::cout << "------------------------------------------" << std::endl;
     auto nearFar = ds.nearFar(source);
     std::cout << "Near Far: " << nearFar.time * 1000 << " milliseconds." << std::endl;
@@ -274,16 +280,20 @@ double Benchmark::run(const Matrix& matrix)
 
     std::cout << "------------------------------------------" << std::endl;
 
-    //verifyCorrectness(csr->getN(), filtered.distances, filteredLandmark.distances);
-    //verifyCorrectness(csr->getN(), filtered.distances, filteredLazyVirtualFullCoherent.distances);
-    //verifyCorrectness(csr->getN(), filtered.distances, filteredLazyVirtualFullCoherentSkipperPersisting.distances);
-    //verifyCorrectness(csr->getN(), filtered.distances, pstepping.distances);
-    //verifyCorrectness(csr->getN(), filtered.distances, psteppingChained.distances);
-    verifyCorrectness(csr->getN(), filtered.distances, psteppingV2.distances);
-    verifyCorrectness(csr->getN(), filtered.distances, psteppingV2Switching.distances);
-    //verifyCorrectness(csr->getN(), filtered.distances, filteredLazyVirtualNotCoherent.distances);
-    //verifyCorrectness(csr->getN(), filtered.distances, filteredLazyVirtualHybridCoherent.distances);
     /*
+    verifyCorrectness(csr->getN(), filtered.distances, filteredLandmark.distances);
+    verifyCorrectness(csr->getN(), filtered.distances, filteredLazyVirtualFullCoherent.distances);
+    verifyCorrectness(csr->getN(), filtered.distances, filteredLazyVirtualFullCoherentSkipperPersisting.distances);
+    verifyCorrectness(csr->getN(), filtered.distances, pstepping.distances);
+    verifyCorrectness(csr->getN(), filtered.distances, psteppingChained.distances);
+    */
+    verifyCorrectness(csr->getN(), filtered.distances, psteppingV2.distances);
+    verifyCorrectness(csr->getN(), filtered.distances, psteppingV2IndegreeAtomic.distances);
+    /*
+    verifyCorrectness(csr->getN(), filtered.distances, psteppingV2Switching.distances);
+    verifyCorrectness(csr->getN(), filtered.distances, psteppingV2Parent.distances);
+    verifyCorrectness(csr->getN(), filtered.distances, filteredLazyVirtualNotCoherent.distances);
+    verifyCorrectness(csr->getN(), filtered.distances, filteredLazyVirtualHybridCoherent.distances);
     verifyCorrectness(csr->getN(), filtered.distances, nearFar.distances);
     */
 
@@ -301,16 +311,20 @@ double Benchmark::run(const Matrix& matrix)
     delete[] inverse;
     
     delete[] filtered.distances;
-    //delete[] filteredLandmark.distances;
-    //delete[] filteredLazyVirtualFullCoherent.distances;
-    //delete[] filteredLazyVirtualFullCoherentSkipperPersisting.distances;
-    //delete[] pstepping.distances;
-    //delete[] psteppingChained.distances;
-    delete[] psteppingV2.distances;
-    delete[] psteppingV2Switching.distances;
-    //delete[] filteredLazyVirtualNotCoherent.distances;
-    //delete[] filteredLazyVirtualHybridCoherent.distances;
     /*
+    delete[] filteredLandmark.distances;
+    delete[] filteredLazyVirtualFullCoherent.distances;
+    delete[] filteredLazyVirtualFullCoherentSkipperPersisting.distances;
+    delete[] pstepping.distances;
+    delete[] psteppingChained.distances;
+    */
+    delete[] psteppingV2.distances;
+    delete[] psteppingV2IndegreeAtomic.distances;
+    /*
+    delete[] psteppingV2Switching.distances;
+    delete[] psteppingV2Parent.distances;
+    delete[] filteredLazyVirtualNotCoherent.distances;
+    delete[] filteredLazyVirtualHybridCoherent.distances;
     delete[] nearFar.distances;
     */
 
