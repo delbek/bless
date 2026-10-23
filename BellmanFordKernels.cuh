@@ -1186,19 +1186,17 @@ namespace BellmanFordKernels
         #endif
     }
 
-    __global__ void psteppingV2IndegreeAtomic(  const unsigned* const __restrict__ nPtr,
-                                                const unsigned* const __restrict__ virtualRowPtrs,
-                                                const u32x2* const __restrict__ nonzeros,
-                                                const unsigned* const __restrict__ virtualToReal,
-                                                const unsigned* const __restrict__ realPtrs,
-                                                unsigned* const __restrict__ distances,
-                                                unsigned* const __restrict__ distancesNext,
-                                                u32x2* const __restrict__ topkQueue,
-                                                unsigned* const __restrict__ frontier,
-                                                unsigned* const __restrict__ frontierInitialSize,
-                                                unsigned* const __restrict__ frontierNextSize,
-                                                unsigned* const __restrict__ cutoffPtr,
-                                                BellmanFordPerformance* const __restrict__ performance)
+    __global__ void psteppingV2Final(   const unsigned* const __restrict__ nPtr,
+                                        const unsigned* const __restrict__ virtualRowPtrs,
+                                        const u32x2* const __restrict__ nonzeros,
+                                        const unsigned* const __restrict__ virtualToReal,
+                                        const unsigned* const __restrict__ realPtrs,
+                                        unsigned* const __restrict__ distances,
+                                        unsigned* const __restrict__ distancesNext,
+                                        u32x2* const __restrict__ topkQueue,
+                                        unsigned* const __restrict__ frontier,
+                                        unsigned* const __restrict__ frontierInitialSize,
+                                        unsigned* const __restrict__ frontierNextSize)
     {
         auto warp = coalesced_threads();
         auto grid = this_grid();
@@ -1211,22 +1209,11 @@ namespace BellmanFordKernels
         const unsigned laneID = threadID % virtualWarpSize;
 
         unsigned n = *nPtr;
-        unsigned cutoff = *cutoffPtr;
 
         unsigned currQueueSize = loadL1normalL2stream(frontierInitialSize);
         unsigned level = 0;
         while (currQueueSize != 0)
         {
-            #ifdef PROFILING
-            if (threadID == 0)
-            {
-                performance->levelTime[performance->noLevels] = getTime();
-                performance->numFrontiers[performance->noLevels] = currQueueSize;
-                ++performance->noLevels;
-            }
-            unsigned relaxedCount = 0;
-            unsigned skippedCount = 0;
-            #endif
             for (unsigned i = warpID; i < currQueueSize; i += noWarps)
             {
                 unsigned virtualID = loadL1normalL2stream(frontier + i);
@@ -1240,23 +1227,10 @@ namespace BellmanFordKernels
                 {
                     u32x2 nonzero = nonzeros[ptr];
                     unsigned newDistance = distance + nonzero.y;
-                    if (nonzero.x >= cutoff)
+                    unsigned oldDistance = __ldcg(distancesNext + nonzero.x);
+                    if (newDistance < oldDistance)
                     {
-                        unsigned oldDistance = __ldcg(distancesNext + nonzero.x);
-                        if (newDistance < oldDistance)
-                        {
-                            #ifdef PROFILING
-                            ++relaxedCount;
-                            #endif
-                            atomicMin(distancesNext + nonzero.x, newDistance);
-                        }
-                    }
-                    else
-                    {
-                        #ifdef PROFILING
-                        ++relaxedCount;
-                        #endif
-                        atomicMin(distancesNext + nonzero.x, newDistance);
+                    	atomicMin(distancesNext + nonzero.x, newDistance);
                     }
                 }
             }
@@ -1264,25 +1238,8 @@ namespace BellmanFordKernels
             {
                 __stcg(frontierNextSize, 0);
             }
-            #ifdef PROFILING
-            atomicAdd(performance->numRelaxations + level, relaxedCount);
-            if (warp.thread_rank() == 0) atomicAdd(performance->numSkipped + level, skippedCount);
-            #endif
 
             grid.sync();
-
-            #ifdef PROFILING
-            if (threadID == 0)
-            {
-                performance->lazyCost[performance->noLevels] = getTime();
-            }
-            unsigned noReal = 0;
-            unsigned config;
-            #endif
-
-            #ifdef PROFILING
-            config = 0;
-            #endif
 
             for (unsigned i = threadID; i < n; i += noThreads)
             {
@@ -1316,10 +1273,6 @@ namespace BellmanFordKernels
                     unsigned scan = end - start;
                     if (scan)
                     {
-                        #ifdef PROFILING
-                        ++noReal;
-                        #endif
-
                         auto coalesced = coalesced_threads();
                         for (unsigned stride = 1; stride < coalesced.size(); stride <<= 1)
                         {
@@ -1341,20 +1294,9 @@ namespace BellmanFordKernels
             }
             grid.sync();
             currQueueSize = loadL1normalL2stream(frontierNextSize);
-            #ifdef PROFILING
-            noReal = reduce(warp, noReal, plus<unsigned>());
-            if (warp.thread_rank() == 0) atomicAdd(performance->numRealFrontiers + performance->noLevels, noReal);
-            if (threadID == 0) performance->config[performance->noLevels - 1] = config;
-            #endif
             grid.sync();
             ++level;
         }
-        #ifdef PROFILING
-        if (threadID == 0)
-        {
-            performance->levelTime[performance->noLevels] = getTime();
-        }
-        #endif
     }
 
     __global__ void psteppingV2Parent(  const unsigned* const __restrict__ nPtr,

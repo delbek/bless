@@ -22,16 +22,6 @@ set(CMAKE_CUDA_ARCHITECTURES native)
 enable_language(CUDA)
 #
 
-# MPI
-find_package(MPI QUIET)
-if(MPI_FOUND)
-  add_definitions(-DMPI_AVAILABLE)
-  include_directories(${MPI_INCLUDE_PATH})
-  set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} ${MPI_CXX_COMPILE_FLAGS}")
-  set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} ${MPI_CXX_LINK_FLAGS}")
-endif()
-#
-
 # CURL
 find_package(CURL REQUIRED)
 #
@@ -47,12 +37,6 @@ target_link_libraries(shortest PRIVATE
     OpenMP::OpenMP_CXX
     CUDA::cudart
 )
-
-if(MPI_FOUND)
-  target_link_libraries(shortest PRIVATE
-    MPI::MPI_CXX
-  )
-endif()
 
 target_compile_options(shortest PRIVATE
   "$<$<COMPILE_LANGUAGE:CXX>:-O3>"

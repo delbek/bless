@@ -9,6 +9,15 @@
 #include "BellmanFord.cuh"
 #include "DeltaStepping.cuh"
 
+struct Config
+{
+    Config(std::string directory, std::string matrixName)
+    : directory(directory), matrixName(matrixName) {}
+
+    std::string directory;
+    std::string matrixName;
+};
+
 struct Matrix
 {
     Matrix(std::string filename, std::string sourceFile, bool undirected, bool binary)
@@ -33,24 +42,45 @@ public:
     Benchmark& operator=(Benchmark&& other) noexcept = delete;
     ~Benchmark() = default;
     
-    void main();
-    void test();
+    void main(const Config& config);
+    void test(const Config& config);
+    std::vector<unsigned> constructSourceVertices(std::string filename, unsigned n, unsigned* inversePermutation);
 
 private:
-    double run(const Matrix& matrix);
+    double run(const Matrix& matrix, const Config& config);
 };
 
-void Benchmark::main()
+std::vector<unsigned> Benchmark::constructSourceVertices(std::string filename, unsigned n, unsigned* inversePermutation)
+{
+    std::ifstream file(filename);
+    if (!file.is_open())
+    {
+        throw std::runtime_error("Failed to open file from which to read source vertices.");
+    }
+
+    std::vector<unsigned> sources;
+
+    unsigned sourceVertex;
+    while (file >> sourceVertex)
+    {
+        sources.emplace_back(inversePermutation[sourceVertex]);
+    }
+    file.close();
+
+    return sources;
+}
+
+void Benchmark::main(const Config& config)
 {
     SuiteSparseDownloader downloader;
     SuiteSparseDownloader::MatrixFilter filter;
 
     filter.names = {
-        "mawi_201512012345"
+        config.matrixName
     };
 
     std::vector<SuiteSparseDownloader::MatrixInfo> matrices = downloader.getMatrices(filter);
-    downloader.downloadMatrices(DIRECTORY, matrices);
+    downloader.downloadMatrices(config.directory, matrices);
 
     std::cout << "************************************************************************************************************************" << std::endl;
     for (const auto& matrix: matrices)
@@ -76,36 +106,21 @@ void Benchmark::main()
             << "installationPath: " << matrix.installationPath << '\n'
             << "----------------------------------------" << std::endl;
 
-        Matrix currentMatrix(matrix.installationPath, DIRECTORY + matrix.name + ".txt", matrix.numericSymmetry, matrix.isBinary);
-        double time = run(currentMatrix);
+        Matrix currentMatrix(matrix.installationPath, config.directory + matrix.name + ".txt", matrix.numericSymmetry, matrix.isBinary);
+        double time = run(currentMatrix, config);
         std::cout << "Time: " << time << " ms." << std::endl;
         std::cout << "************************************************************************************************************************" << std::endl;
     }
 }
 
-void Benchmark::test()
+void Benchmark::test(const Config& config)
 {
     SuiteSparseDownloader downloader;
     SuiteSparseDownloader::MatrixFilter filter;
 
     filter.names = {
-        //"nlpkkt160.mtx_weighted",
-        //"Freescale1.mtx_weighted",
-        //"mawi_201512012345.mtx_weighted",
-        //"com-LiveJournal.mtx_weighted",
-        //"indochina-2004.mtx_weighted",
-        //"soc-LiveJournal1.mtx_weighted",
-        //"uk-2002.mtx_weighted",
-        //"in-2004.mtx_weighted",
-        //"hollywood-2009.mtx_weighted",
-        //"arabic-2005.mtx_weighted",
-        //"eu-2005.mtx_weighted",
-        //"amazon-2008.mtx_weighted",
-        //"com-Orkut.mtx_weighted",
-        //"com-Youtube.mtx_weighted",
-        //"wb-edu.mtx_weighted",
-        //"patents.mtx_weighted",
-        
+        config.matrixName
+        /*
         "com-Friendster.mtx_weighted",
         "GAP-twitter",
         "GAP-kron",
@@ -115,16 +130,17 @@ void Benchmark::test()
         "it-2004.mtx_weighted",
         "nlpkkt240.mtx_weighted",
         "uk-2005.mtx_weighted"
+        */
     };
 
     std::vector<SuiteSparseDownloader::MatrixInfo> matrices;
     for (const auto& name: filter.names.value())
     {
-        SuiteSparseDownloader::MatrixInfo matrix;
+        SuiteSparseDownloader::MatrixInfo matrix{};
         matrix.name = name;
         matrix.isBinary = false;
         matrix.numericSymmetry = 0;
-        matrix.installationPath = DIRECTORY + matrix.name + ".mtx";
+        matrix.installationPath = config.directory + matrix.name + ".mtx";
         matrix.isValid = true;
         matrices.emplace_back(matrix);
     }
@@ -153,14 +169,14 @@ void Benchmark::test()
             << "installationPath: " << matrix.installationPath << '\n'
             << "----------------------------------------" << std::endl;
 
-        Matrix currentMatrix(matrix.installationPath, DIRECTORY + matrix.name + ".txt", matrix.numericSymmetry, matrix.isBinary);
-        double time = run(currentMatrix);
+        Matrix currentMatrix(matrix.installationPath, config.directory + matrix.name + ".txt", matrix.numericSymmetry, matrix.isBinary);
+        double time = run(currentMatrix, config);
         std::cout << "Time: " << time << " ms." << std::endl;
         std::cout << "************************************************************************************************************************" << std::endl;
     }
 }
 
-double Benchmark::run(const Matrix& matrix)
+double Benchmark::run(const Matrix& matrix, const Config& config)
 {
     // binary names
     std::string csrBinaryName = matrix.filename + "_csr.bin";
@@ -186,147 +202,51 @@ double Benchmark::run(const Matrix& matrix)
     
     //csr->createDirectedWeightedGraph(matrix.filename + "_weighted.mtx");
 
-    unsigned* inverse = csr->indegreeOrder();
-    unsigned source = inverse[5000]; // 37457414
+    unsigned* inversePermutation = csr->indegreeOrder();
+    unsigned* permutation = new unsigned[csr->getN()];
+    for (unsigned old = 0; old < csr->getN(); ++old)
+    {
+        permutation[inversePermutation[old]] = old; // new -> old
+    }
+    std::vector<unsigned> sources = constructSourceVertices(matrix.sourceFile, csr->getN(), inversePermutation);
+    if (sources.size() == 0)
+    {
+        throw std::runtime_error("No valid source was found.");
+    }
+    
     csr->sortAdjById();
-
     csr->createVirtualGraph(128);
 
     BellmanFord bf(csr);
     DeltaStepping ds(csr);
  
-    /*
-    unsigned k = 512;
-    std::cout << "No landmark vertices: " << k << std::endl;
-    */
-
-    /*
-    double preprocessing = omp_get_wtime();
-    unsigned* vertices = csr->findLandmarkVerticesCovering(k);
-    unsigned* landmarks = bf.bellmanFordIntFilteredLazyVirtualFullCoherentAPSPSubgraph(vertices, k);
-    csr->addShortcutEdges(landmarks, vertices, k);
-    delete[] inverse;
-    inverse = csr->indegreeOrder();
-    source = inverse[source];
-    csr->sortAdjById();
-    csr->createVirtualGraph(128);
-    delete[] vertices;
-    delete[] landmarks;
-    std::cout << "Preprocessing took: " << omp_get_wtime() - preprocessing << " seconds." << std::endl;
-    */
-
-    /*
-    double preprocessing = omp_get_wtime();
-    unsigned* vertices = csr->findLandmarkVerticesCovering(k);
-    std::cout << "Preprocessing took: " << omp_get_wtime() - preprocessing << " seconds." << std::endl;
     std::cout << "------------------------------------------" << std::endl;
-    auto filteredLandmark = bf.bellmanFordIntFilteredLazyVirtualFullCoherentLandmark(source, vertices, k);
-    std::cout << "Filtered Lazy Virtual (Full Coherent) Landmark: " << filteredLandmark.time * 1000 << " milliseconds." << std::endl;
-    delete[] vertices;
-    */
+
+    auto results = bf.bellmanFordIntFilteredLazyVirtualFullCoherentPSteppingV2PersistingMultiSource(sources);
+
+    std::cout << "------------------------------------------" << std::endl;
     
-    std::cout << "------------------------------------------" << std::endl;
-    auto filtered = bf.bellmanFordIntFiltered(source);
-    std::cout << "Filtered: " << filtered.time * 1000 << " milliseconds." << std::endl;
-
-    /*
-    std::cout << "------------------------------------------" << std::endl;
-    auto filteredLazyVirtualFullCoherent = bf.bellmanFordIntFilteredLazyVirtualFullCoherent(source);
-    std::cout << "Filtered Lazy Virtual (Full Coherent): " << filteredLazyVirtualFullCoherent.time * 1000 << " milliseconds." << std::endl;
-
-    std::cout << "------------------------------------------" << std::endl;
-    auto filteredLazyVirtualFullCoherentSkipperPersisting = bf.bellmanFordIntFilteredLazyVirtualFullCoherentSkipperPersisting(source);
-    std::cout << "Filtered Lazy Virtual (Full Coherent) Skipper Persisting: " << filteredLazyVirtualFullCoherentSkipperPersisting.time * 1000 << " milliseconds." << std::endl;
-
-    std::cout << "------------------------------------------" << std::endl;
-    auto pstepping = bf.bellmanFordIntFilteredLazyVirtualFullCoherentPSteppingPersisting(source);
-    std::cout << "Filtered Lazy Virtual (Full Coherent) P-Stepping Persisting: " << pstepping.time * 1000 << " milliseconds." << std::endl;
-
-    std::cout << "------------------------------------------" << std::endl;
-    auto psteppingChained = bf.bellmanFordIntFilteredLazyVirtualFullCoherentPSteppingChainedPersisting(source);
-    std::cout << "Filtered Lazy Virtual (Full Coherent) P-Stepping Chained Persisting: " << psteppingChained.time * 1000 << " milliseconds." << std::endl;
-    */
-
-    std::cout << "------------------------------------------" << std::endl;
-    auto psteppingV2 = bf.bellmanFordIntFilteredLazyVirtualFullCoherentPSteppingV2Persisting(source);
-    std::cout << "Filtered Lazy Virtual (Full Coherent) P-Stepping V2 Persisting: " << psteppingV2.time * 1000 << " milliseconds." << std::endl;
-
-    std::cout << "------------------------------------------" << std::endl;
-    auto psteppingV2IndegreeAtomic = bf.bellmanFordIntFilteredLazyVirtualFullCoherentPSteppingV2IndegreeAtomicPersisting(source);
-    std::cout << "Filtered Lazy Virtual (Full Coherent) P-Stepping V2 Indegree Atomic Persisting: " << psteppingV2IndegreeAtomic.time * 1000 << " milliseconds." << std::endl;
-
-    /*
-    std::cout << "------------------------------------------" << std::endl;
-    auto psteppingV2Switching = bf.bellmanFordIntFilteredLazyVirtualFullCoherentPSteppingV2SwitchingPersisting(source);
-    std::cout << "Filtered Lazy Virtual (Full Coherent) P-Stepping V2 Switching Persisting: " << psteppingV2Switching.time * 1000 << " milliseconds." << std::endl;
-
-    std::cout << "------------------------------------------" << std::endl;
-    auto psteppingV2Parent = bf.bellmanFordIntFilteredLazyVirtualFullCoherentPSteppingV2ParentPersisting(source);
-    std::cout << "Filtered Lazy Virtual (Full Coherent) P-Stepping V2 Parent Persisting: " << psteppingV2Parent.time * 1000 << " milliseconds." << std::endl;
-
-    std::cout << "------------------------------------------" << std::endl;
-    auto filteredLazyVirtualNotCoherent = bf.bellmanFordIntFilteredLazyVirtualNotCoherent(source);
-    std::cout << "Filtered Lazy Virtual (Not Coherent): " << filteredLazyVirtualNotCoherent.time * 1000 << " milliseconds." << std::endl;
-
-    std::cout << "------------------------------------------" << std::endl;
-    csr->markCoherentVertices();
-    auto filteredLazyVirtualHybridCoherent = bf.bellmanFordIntFilteredLazyVirtualHybridCoherent(source);
-    std::cout << "Filtered Lazy Virtual (Hybrid Coherent): " << filteredLazyVirtualHybridCoherent.time * 1000 << " milliseconds." << std::endl;
-    
-    std::cout << "------------------------------------------" << std::endl;
-    auto nearFar = ds.nearFar(source);
-    std::cout << "Near Far: " << nearFar.time * 1000 << " milliseconds." << std::endl;
-    */
-
-    std::cout << "------------------------------------------" << std::endl;
-
-    /*
-    verifyCorrectness(csr->getN(), filtered.distances, filteredLandmark.distances);
-    verifyCorrectness(csr->getN(), filtered.distances, filteredLazyVirtualFullCoherent.distances);
-    verifyCorrectness(csr->getN(), filtered.distances, filteredLazyVirtualFullCoherentSkipperPersisting.distances);
-    verifyCorrectness(csr->getN(), filtered.distances, pstepping.distances);
-    verifyCorrectness(csr->getN(), filtered.distances, psteppingChained.distances);
-    */
-    verifyCorrectness(csr->getN(), filtered.distances, psteppingV2.distances);
-    verifyCorrectness(csr->getN(), filtered.distances, psteppingV2IndegreeAtomic.distances);
-    /*
-    verifyCorrectness(csr->getN(), filtered.distances, psteppingV2Switching.distances);
-    verifyCorrectness(csr->getN(), filtered.distances, psteppingV2Parent.distances);
-    verifyCorrectness(csr->getN(), filtered.distances, filteredLazyVirtualNotCoherent.distances);
-    verifyCorrectness(csr->getN(), filtered.distances, filteredLazyVirtualHybridCoherent.distances);
-    verifyCorrectness(csr->getN(), filtered.distances, nearFar.distances);
-    */
-
-    unsigned visited = 0;
-    for (unsigned i = 0; i < csr->getN(); ++i)
+    double average = 0;
+    for (unsigned s = 0; s < sources.size(); ++s)
     {
-        if (filtered.distances[i] != UNSIGNED_MAX)
+        unsigned noVisited = 0;
+        for (unsigned i = 0; i < csr->getN(); ++i)
         {
-            ++visited;
+            if (results[s].distances[i] != UNSIGNED_MAX)
+            {
+                ++noVisited;
+            }
         }
+        double time = results[s].time * 1000;
+        std::cout << "Source: " << permutation[sources[s]] << " - Visited: " << noVisited << " - Took: " << time << " milliseconds." << std::endl;
+        delete[] results[s].distances;
+        average += time;
     }
-    std::cout << "Total visited: " << visited << std::endl;
+    average /= results.size();
 
     delete csr;
-    delete[] inverse;
-    
-    delete[] filtered.distances;
-    /*
-    delete[] filteredLandmark.distances;
-    delete[] filteredLazyVirtualFullCoherent.distances;
-    delete[] filteredLazyVirtualFullCoherentSkipperPersisting.distances;
-    delete[] pstepping.distances;
-    delete[] psteppingChained.distances;
-    */
-    delete[] psteppingV2.distances;
-    delete[] psteppingV2IndegreeAtomic.distances;
-    /*
-    delete[] psteppingV2Switching.distances;
-    delete[] psteppingV2Parent.distances;
-    delete[] filteredLazyVirtualNotCoherent.distances;
-    delete[] filteredLazyVirtualHybridCoherent.distances;
-    delete[] nearFar.distances;
-    */
+    delete[] inversePermutation;
+    delete[] permutation;
 
-    return 0;
+    return average;
 }

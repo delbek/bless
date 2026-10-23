@@ -552,7 +552,7 @@ unsigned CSR<T>::findPseudoPeripheralNode(unsigned noTrials, unsigned startNode)
 template <class T>
 unsigned* CSR<T>::rcm()
 {
-	throw std::runtime_error("Requires symmetricization, uncallable rn\n");
+	throw std::runtime_error("Requires symmetricization, uncallable rn.");
 	
 	unsigned* inversePermutation = new unsigned[m_N];
 
@@ -680,7 +680,7 @@ CSR<T>* CSR<T>::getCSC() // sorted CSC output by id
 template <class T>
 unsigned* CSR<T>::findLandmarkVerticesCovering(unsigned k)
 {
-	if (k <= 1) throw std::runtime_error("k must be bigger than 1\n");
+	if (k <= 1) throw std::runtime_error("k must be bigger than 1.");
 
 	auto comp = [](const std::pair<unsigned, T>& a, const std::pair<unsigned, T>& b)
 	{
@@ -797,7 +797,7 @@ void CSR<T>::markCoherentVertices()
 {
 	if (m_RealPtrs == nullptr)
 	{
-		throw std::runtime_error("Virtual graph must be created before coherent vertices can be marked.\n");
+		throw std::runtime_error("Virtual graph must be created before coherent vertices can be marked.");
 	}
 	auto indegrees = std::move(this->computeIndegrees());
 

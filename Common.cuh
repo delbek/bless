@@ -16,12 +16,11 @@
 using namespace cooperative_groups;
 
 #define V unsigned
-#define DIRECTORY "/arf/scratch/delbek/"
 #define WARP_SIZE 32
 #define UNSIGNED_MAX 4294967295
 #define UNSIGNED_LONG_MAX 18446744073709551615
 //#define PROFILING
-constexpr unsigned INDEGREE_CUTOFF = UNSIGNED_MAX;
+constexpr unsigned INDEGREE_CUTOFF = 4;
 constexpr unsigned MAX_QUEUE_SIZE = 1048576;
 constexpr unsigned MAX_FACTOR = 16;
 constexpr unsigned ALLOCATION_SIZE = 33554432;
