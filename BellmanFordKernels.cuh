@@ -1299,6 +1299,138 @@ namespace BellmanFordKernels
         }
     }
 
+    __global__ void psteppingV2FinalPrefetch(   const unsigned* const __restrict__ nPtr,
+                                                const unsigned* const __restrict__ virtualRowPtrs,
+                                                const u32x2* const __restrict__ nonzeros,
+                                                const unsigned* const __restrict__ virtualToReal,
+                                                const unsigned* const __restrict__ realPtrs,
+                                                unsigned* const __restrict__ distances,
+                                                unsigned* const __restrict__ distancesNext,
+                                                u32x2* const __restrict__ topkQueue,
+                                                unsigned* const __restrict__ frontier,
+                                                unsigned* const __restrict__ frontierInitialSize,
+                                                unsigned* const __restrict__ frontierNextSize)
+    {
+        auto warp = coalesced_threads();
+        auto grid = this_grid();
+        const unsigned threadID = blockIdx.x * blockDim.x + threadIdx.x;
+        const unsigned noThreads = gridDim.x * blockDim.x;
+
+        const unsigned virtualWarpSize = WARP_SIZE;
+        const unsigned noWarps = noThreads / virtualWarpSize;
+        const unsigned warpID = threadID / virtualWarpSize;
+        const unsigned laneID = threadID % virtualWarpSize;
+
+        unsigned n = *nPtr;
+
+        unsigned currQueueSize = loadL1normalL2stream(frontierInitialSize);
+        unsigned level = 0;
+        while (currQueueSize != 0)
+        {
+            unsigned noIters = (currQueueSize + PREFETCH_RANGE - 1) / PREFETCH_RANGE;
+            for (unsigned i = warpID; i < noIters; i += noWarps)
+            {
+                unsigned myFetch = i * PREFETCH_RANGE + laneID;
+                unsigned myDistance;
+                unsigned myS;
+                unsigned myE;
+                if (laneID < PREFETCH_RANGE && myFetch < currQueueSize)
+                {
+                    unsigned virtualID = loadL1normalL2stream(frontier + myFetch);
+                    unsigned realID = loadL1normalL2stream(virtualToReal + virtualID);
+                    myDistance = __ldcg(distancesNext + realID);
+
+                    myS = loadL1normalL2stream(virtualRowPtrs + virtualID);
+                    myE = loadL1normalL2stream(virtualRowPtrs + virtualID + 1);
+                    #pragma unroll 8
+                    for (unsigned r = myS; r < myE; r += 16)
+                    {
+                        prefetchL1(nonzeros + r);
+                    }
+                }
+                myFetch -= laneID;
+                for (unsigned iter = 0; iter < PREFETCH_RANGE && myFetch + iter < currQueueSize; ++iter)
+                {
+                    unsigned distance = warp.shfl(myDistance, iter);
+                    unsigned s = warp.shfl(myS, iter);
+                    unsigned e = warp.shfl(myE, iter);
+                    for (unsigned ptr = s + laneID; ptr < e; ptr += virtualWarpSize)
+                    {
+                        u32x2 nonzero = nonzeros[ptr];
+                        unsigned newDistance = distance + nonzero.y;
+                        unsigned oldDistance = __ldcg(distancesNext + nonzero.x);
+                        if (newDistance < oldDistance)
+                        {
+                            atomicMin(distancesNext + nonzero.x, newDistance);
+                        }
+                    }
+                }
+            }
+            if (threadID == 0)
+            {
+                __stcg(frontierNextSize, 0);
+            }
+
+            grid.sync();
+
+            for (unsigned i = threadID; i < n; i += noThreads)
+            {
+                unsigned distanceCurr = loadL1bypassL2stream(distances + i);
+                unsigned distanceNext = __ldcg(distancesNext + i);
+                if (distanceCurr != distanceNext)
+                {
+                    auto coalesced = coalesced_threads();
+                    unsigned hashed = hash(i, level);
+                    unsigned slotid = (((reduce(coalesced, hashed, bit_xor<unsigned>()) + coalesced.thread_rank())) & (MAX_QUEUE_SIZE - 1));
+                    u32x2 slot = topkQueue[slotid];
+                    if (distanceNext < slot.x)
+                    {
+                        topkQueue[slotid] = {distanceNext, i};
+                    }
+                }
+            }
+
+            grid.sync();
+
+            for (unsigned i = threadID; i < MAX_QUEUE_SIZE; i += noThreads)
+            {
+                u32x2 slot = topkQueue[i];
+                if (slot.y != UNSIGNED_MAX)
+                {
+                    topkQueue[i] = {UNSIGNED_MAX, UNSIGNED_MAX};
+                    storeL1bypassL2stream(distances + slot.y, slot.x);
+
+                    unsigned start = loadL1bypassL2stream(realPtrs + slot.y);
+                    unsigned end = loadL1bypassL2stream(realPtrs + slot.y + 1);
+                    unsigned scan = end - start;
+                    if (scan)
+                    {
+                        auto coalesced = coalesced_threads();
+                        for (unsigned stride = 1; stride < coalesced.size(); stride <<= 1)
+                        {
+                            unsigned from = coalesced.shfl_up(scan, stride);
+                            if (coalesced.thread_rank() >= stride) scan += from;
+                        }
+                        unsigned base = 0;
+                        if (coalesced.thread_rank() == coalesced.size() - 1)
+                        {
+                            base = atomicAdd(frontierNextSize, scan);
+                        }
+                        base = coalesced.shfl(base, coalesced.size() - 1);
+                        for (unsigned vid = start; vid < end; ++vid)
+                        {
+                            __stcg(frontier + base + --scan, vid);
+                        }
+                    }
+                }
+            }
+            grid.sync();
+            currQueueSize = loadL1normalL2stream(frontierNextSize);
+            grid.sync();
+            ++level;
+        }
+    }
+
     __global__ void psteppingV2Parent(  const unsigned* const __restrict__ nPtr,
                                         const unsigned* const __restrict__ virtualRowPtrs,
                                         const u32x2* const __restrict__ nonzeros,

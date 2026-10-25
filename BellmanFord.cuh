@@ -390,7 +390,7 @@ ShortestPathResult BellmanFord::bellmanFordIntFilteredLazyVirtualFullCoherentSki
         cudaFuncAttributePreferredSharedMemoryCarveout,
         0))
 
-    u64 persistingBytes = std::min(static_cast<u64>(28) * 1024 * 1024, static_cast<u64>(prop.persistingL2CacheMaxSize));
+    u64 persistingBytes = std::min(static_cast<u64>(PERSISTENT_CACHE_SIZE) * 1024 * 1024, static_cast<u64>(prop.persistingL2CacheMaxSize));
     gpuErrchk(cudaDeviceSetLimit(cudaLimitPersistingL2CacheSize, persistingBytes));
     gpuErrchk(cudaDeviceGetLimit(&persistingBytes, cudaLimitPersistingL2CacheSize));
     unsigned noVerticesPersisting = std::min(static_cast<u64>(n), persistingBytes / sizeof(unsigned));
@@ -994,7 +994,7 @@ ShortestPathResult BellmanFord::bellmanFordIntFilteredLazyVirtualFullCoherentPSt
         cudaFuncAttributePreferredSharedMemoryCarveout,
         0))
 
-    u64 persistingBytes = std::min(static_cast<u64>(28) * 1024 * 1024, static_cast<u64>(prop.persistingL2CacheMaxSize));
+    u64 persistingBytes = std::min(static_cast<u64>(PERSISTENT_CACHE_SIZE) * 1024 * 1024, static_cast<u64>(prop.persistingL2CacheMaxSize));
     gpuErrchk(cudaDeviceSetLimit(cudaLimitPersistingL2CacheSize, persistingBytes));
     gpuErrchk(cudaDeviceGetLimit(&persistingBytes, cudaLimitPersistingL2CacheSize));
     unsigned noVerticesPersisting = std::min(static_cast<u64>(n), persistingBytes / sizeof(unsigned));
@@ -1224,7 +1224,7 @@ ShortestPathResult BellmanFord::bellmanFordIntFilteredLazyVirtualFullCoherentPSt
         cudaFuncAttributePreferredSharedMemoryCarveout,
         0))
 
-    u64 persistingBytes = std::min(static_cast<u64>(28) * 1024 * 1024, static_cast<u64>(prop.persistingL2CacheMaxSize));
+    u64 persistingBytes = std::min(static_cast<u64>(PERSISTENT_CACHE_SIZE) * 1024 * 1024, static_cast<u64>(prop.persistingL2CacheMaxSize));
     gpuErrchk(cudaDeviceSetLimit(cudaLimitPersistingL2CacheSize, persistingBytes));
     gpuErrchk(cudaDeviceGetLimit(&persistingBytes, cudaLimitPersistingL2CacheSize));
     unsigned noVerticesPersisting = std::min(static_cast<u64>(n), persistingBytes / sizeof(unsigned));
@@ -1454,7 +1454,7 @@ ShortestPathResult BellmanFord::bellmanFordIntFilteredLazyVirtualFullCoherentPSt
         cudaFuncAttributePreferredSharedMemoryCarveout,
         0))
 
-    u64 persistingBytes = std::min(static_cast<u64>(28) * 1024 * 1024, static_cast<u64>(prop.persistingL2CacheMaxSize));
+    u64 persistingBytes = std::min(static_cast<u64>(PERSISTENT_CACHE_SIZE) * 1024 * 1024, static_cast<u64>(prop.persistingL2CacheMaxSize));
     gpuErrchk(cudaDeviceSetLimit(cudaLimitPersistingL2CacheSize, persistingBytes));
     gpuErrchk(cudaDeviceGetLimit(&persistingBytes, cudaLimitPersistingL2CacheSize));
     unsigned noVerticesPersisting = std::min(static_cast<u64>(n), persistingBytes / sizeof(unsigned));
@@ -1541,8 +1541,7 @@ ShortestPathResult BellmanFord::bellmanFordIntFilteredLazyVirtualFullCoherentPSt
     launchConfig.attrs = attrs;
     launchConfig.numAttrs = 2;
 
-    CudaEventTimer timer;
-    timer.start();
+    double start = omp_get_wtime();
     gpuErrchk(cudaLaunchKernelEx(
         &launchConfig,
         kernelPtr,
@@ -1560,7 +1559,7 @@ ShortestPathResult BellmanFord::bellmanFordIntFilteredLazyVirtualFullCoherentPSt
         d_Performance))
     gpuErrchk(cudaPeekAtLastError())
     gpuErrchk(cudaDeviceSynchronize())
-    result.time = timer.stop();
+    result.time = omp_get_wtime() - start;
 
     gpuErrchk(cudaMemcpy(result.distances, d_Distances, sizeof(unsigned) * n, cudaMemcpyDeviceToHost))
 
@@ -1676,7 +1675,7 @@ std::vector<ShortestPathResult> BellmanFord::bellmanFordIntFilteredLazyVirtualFu
         cudaFuncAttributePreferredSharedMemoryCarveout,
         0))
 
-    u64 persistingBytes = std::min(static_cast<u64>(28) * 1024 * 1024, static_cast<u64>(prop.persistingL2CacheMaxSize));
+    u64 persistingBytes = std::min(static_cast<u64>(PERSISTENT_CACHE_SIZE) * 1024 * 1024, static_cast<u64>(prop.persistingL2CacheMaxSize));
     gpuErrchk(cudaDeviceSetLimit(cudaLimitPersistingL2CacheSize, persistingBytes));
     gpuErrchk(cudaDeviceGetLimit(&persistingBytes, cudaLimitPersistingL2CacheSize));
     unsigned noVerticesPersisting = std::min(static_cast<u64>(n), persistingBytes / sizeof(unsigned));
@@ -1767,8 +1766,7 @@ std::vector<ShortestPathResult> BellmanFord::bellmanFordIntFilteredLazyVirtualFu
         launchConfig.attrs = attrs;
         launchConfig.numAttrs = 2;
 
-        CudaEventTimer timer;
-        timer.start();
+        double start = omp_get_wtime();
         gpuErrchk(cudaLaunchKernelEx(
             &launchConfig,
             kernelPtr,
@@ -1785,7 +1783,7 @@ std::vector<ShortestPathResult> BellmanFord::bellmanFordIntFilteredLazyVirtualFu
             d_FrontierNextSize))
         gpuErrchk(cudaPeekAtLastError())
         gpuErrchk(cudaDeviceSynchronize())
-        result.time = timer.stop();
+        result.time = omp_get_wtime() - start;
 
         gpuErrchk(cudaMemcpy(result.distances, d_Distances, sizeof(unsigned) * n, cudaMemcpyDeviceToHost))
 
@@ -1864,7 +1862,7 @@ ShortestPathResult BellmanFord::bellmanFordIntFilteredLazyVirtualFullCoherentPSt
         cudaFuncAttributePreferredSharedMemoryCarveout,
         0))
 
-    u64 persistingBytes = std::min(static_cast<u64>(28) * 1024 * 1024, static_cast<u64>(prop.persistingL2CacheMaxSize));
+    u64 persistingBytes = std::min(static_cast<u64>(PERSISTENT_CACHE_SIZE) * 1024 * 1024, static_cast<u64>(prop.persistingL2CacheMaxSize));
     gpuErrchk(cudaDeviceSetLimit(cudaLimitPersistingL2CacheSize, persistingBytes));
     gpuErrchk(cudaDeviceGetLimit(&persistingBytes, cudaLimitPersistingL2CacheSize));
     unsigned noVerticesPersisting = std::min(static_cast<u64>(n), persistingBytes / sizeof(unsigned));
@@ -1965,8 +1963,7 @@ ShortestPathResult BellmanFord::bellmanFordIntFilteredLazyVirtualFullCoherentPSt
     launchConfig.attrs = attrs;
     launchConfig.numAttrs = 2;
 
-    CudaEventTimer timer;
-    timer.start();
+    double start = omp_get_wtime();
     gpuErrchk(cudaLaunchKernelEx(
         &launchConfig,
         kernelPtr,
@@ -1989,7 +1986,7 @@ ShortestPathResult BellmanFord::bellmanFordIntFilteredLazyVirtualFullCoherentPSt
         d_Performance))
     gpuErrchk(cudaPeekAtLastError())
     gpuErrchk(cudaDeviceSynchronize())
-    result.time = timer.stop();
+    result.time = omp_get_wtime() - start;
 
     gpuErrchk(cudaMemcpy(result.distances, d_Distances, sizeof(unsigned) * n, cudaMemcpyDeviceToHost))
 
@@ -2116,7 +2113,7 @@ ShortestPathResult BellmanFord::bellmanFordIntFilteredLazyVirtualFullCoherentPSt
         cudaFuncAttributePreferredSharedMemoryCarveout,
         0))
 
-    u64 persistingBytes = std::min(static_cast<u64>(28) * 1024 * 1024, static_cast<u64>(prop.persistingL2CacheMaxSize));
+    u64 persistingBytes = std::min(static_cast<u64>(PERSISTENT_CACHE_SIZE) * 1024 * 1024, static_cast<u64>(prop.persistingL2CacheMaxSize));
     gpuErrchk(cudaDeviceSetLimit(cudaLimitPersistingL2CacheSize, persistingBytes));
     gpuErrchk(cudaDeviceGetLimit(&persistingBytes, cudaLimitPersistingL2CacheSize));
     unsigned noVerticesPersisting = std::min(static_cast<u64>(n), persistingBytes / sizeof(unsigned));
@@ -2210,8 +2207,7 @@ ShortestPathResult BellmanFord::bellmanFordIntFilteredLazyVirtualFullCoherentPSt
     launchConfig.attrs = attrs;
     launchConfig.numAttrs = 2;
 
-    CudaEventTimer timer;
-    timer.start();
+    double start = omp_get_wtime();
     gpuErrchk(cudaLaunchKernelEx(
         &launchConfig,
         kernelPtr,
@@ -2230,7 +2226,7 @@ ShortestPathResult BellmanFord::bellmanFordIntFilteredLazyVirtualFullCoherentPSt
         d_Performance))
     gpuErrchk(cudaPeekAtLastError())
     gpuErrchk(cudaDeviceSynchronize())
-    result.time = timer.stop();
+    result.time = omp_get_wtime() - start;
 
     gpuErrchk(cudaMemcpy(result.distances, d_Distances, sizeof(unsigned) * n, cudaMemcpyDeviceToHost))
 
@@ -2351,7 +2347,7 @@ ShortestPathResult BellmanFord::bellmanFordIntFilteredLazyVirtualFullCoherentPSt
         cudaFuncAttributePreferredSharedMemoryCarveout,
         0))
 
-    u64 persistingBytes = std::min(static_cast<u64>(28) * 1024 * 1024, static_cast<u64>(prop.persistingL2CacheMaxSize));
+    u64 persistingBytes = std::min(static_cast<u64>(PERSISTENT_CACHE_SIZE) * 1024 * 1024, static_cast<u64>(prop.persistingL2CacheMaxSize));
     gpuErrchk(cudaDeviceSetLimit(cudaLimitPersistingL2CacheSize, persistingBytes));
     gpuErrchk(cudaDeviceGetLimit(&persistingBytes, cudaLimitPersistingL2CacheSize));
     unsigned noVerticesPersisting = std::min(static_cast<u64>(n), persistingBytes / sizeof(unsigned));
@@ -2440,8 +2436,7 @@ ShortestPathResult BellmanFord::bellmanFordIntFilteredLazyVirtualFullCoherentPSt
     launchConfig.attrs = attrs;
     launchConfig.numAttrs = 2;
 
-    CudaEventTimer timer;
-    timer.start();
+    double start = omp_get_wtime();
     gpuErrchk(cudaLaunchKernelEx(
         &launchConfig,
         kernelPtr,
@@ -2460,7 +2455,7 @@ ShortestPathResult BellmanFord::bellmanFordIntFilteredLazyVirtualFullCoherentPSt
         d_Performance))
     gpuErrchk(cudaPeekAtLastError())
     gpuErrchk(cudaDeviceSynchronize())
-    result.time = timer.stop();
+    result.time = omp_get_wtime() - start;
 
     gpuErrchk(cudaMemcpy(result.distances, d_Distances, sizeof(unsigned) * n, cudaMemcpyDeviceToHost))
 

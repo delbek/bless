@@ -12,6 +12,10 @@
 #include <stdexcept>
 #include <queue>
 
+// Gorder
+#include "Graph.h"
+// Gorder
+
 template <class T>
 class CSR
 {
@@ -39,8 +43,10 @@ public:
 	void sortAdjById(bool ascending = true);
 	void sortAdjByIndegree(bool ascending = true);
 	unsigned* deltaOffsets(unsigned delta);
-	unsigned findPseudoPeripheralNode(unsigned noTrials, unsigned startNode);
-	unsigned* rcm();
+	unsigned findPseudoPeripheralNode(CSR<T>* csr, unsigned noTrials, unsigned startNode);
+	unsigned* partialRCM(unsigned cutoff);
+	unsigned* gorder(unsigned windowSize);
+	CSR<T>* symmetrize();
 	std::vector<std::pair<unsigned, unsigned>> computeIndegrees();
 	CSR<T>* getCSC();
 
@@ -486,12 +492,12 @@ void CSR<T>::createVirtualGraph(unsigned maxDegree)
 }
 
 template <class T>
-unsigned CSR<T>::findPseudoPeripheralNode(unsigned noTrials, unsigned startNode)
+unsigned CSR<T>::findPseudoPeripheralNode(CSR<T>* csr, unsigned noTrials, unsigned startNode)
 {
-	unsigned* visited = new unsigned[m_N];
-	std::fill(visited, visited + m_N, 0);
+	unsigned* visited = new unsigned[csr->m_N];
+	std::fill(visited, visited + csr->m_N, 0);
 	
-	unsigned* q = new unsigned[m_N];
+	unsigned* q = new unsigned[csr->m_N];
 
 	unsigned maxLevel = 0;
 	unsigned trial = 0;
@@ -513,9 +519,9 @@ unsigned CSR<T>::findPseudoPeripheralNode(unsigned noTrials, unsigned startNode)
 		while (qs < qe)
 		{
 			unsigned u = q[qs++];
-			for (unsigned ptr = m_RowPtrs[u]; ptr < m_RowPtrs[u + 1]; ++ptr)
+			for (unsigned ptr = csr->m_RowPtrs[u]; ptr < csr->m_RowPtrs[u + 1]; ++ptr)
 			{
-				unsigned v = m_Cols[ptr];
+				unsigned v = csr->m_Cols[ptr];
 				if (visited[v] != marker)
 				{
 					visited[v] = marker;
@@ -550,16 +556,16 @@ unsigned CSR<T>::findPseudoPeripheralNode(unsigned noTrials, unsigned startNode)
 }
 
 template <class T>
-unsigned* CSR<T>::rcm()
+unsigned* CSR<T>::partialRCM(unsigned cutoff)
 {
-	throw std::runtime_error("Requires symmetricization, uncallable rn.");
+	CSR* csr = this->symmetrize();
 	
 	unsigned* inversePermutation = new unsigned[m_N];
 
 	unsigned* degrees = new unsigned[m_N];
 	for (unsigned i = 0; i < m_N; ++i)
 	{
-		degrees[i] = m_RowPtrs[i + 1] - m_RowPtrs[i];
+		degrees[i] = csr->m_RowPtrs[i + 1] - csr->m_RowPtrs[i];
 	}
 
 	unsigned* visited = new unsigned[m_N];
@@ -582,7 +588,7 @@ unsigned* CSR<T>::rcm()
 	{
 		if (visited[i] == 1) continue;
 		
-		unsigned start = this->findPseudoPeripheralNode(20, i);
+		unsigned start = this->findPseudoPeripheralNode(csr, 20, i);
 		unsigned qs = 0;
 		unsigned qe = 0;
 		q[qe++] = start;
@@ -590,12 +596,15 @@ unsigned* CSR<T>::rcm()
 		while (qs < qe)
 		{
 			unsigned u = q[qs++];
-			inversePermutation[u] = permuted++;
+			if (u < cutoff)
+			{
+				inversePermutation[u] = permuted++;	
+			}
 
 			unsigned noNeigh = 0;
-			for (unsigned ptr = m_RowPtrs[u]; ptr < m_RowPtrs[u + 1]; ++ptr)
+			for (unsigned ptr = csr->m_RowPtrs[u]; ptr < csr->m_RowPtrs[u + 1]; ++ptr)
 			{
-				unsigned v = m_Cols[ptr];
+				unsigned v = csr->m_Cols[ptr];
 				if (visited[v] == 0)
 				{
 					nbrs[noNeigh++] = v;
@@ -603,7 +612,8 @@ unsigned* CSR<T>::rcm()
 				}
 			}
 
-			std::sort(nbrs, nbrs + noNeigh, compAsc);
+			///*if (u < cutoff)*/ radixSort(noNeigh, nbrs, degrees);
+			/*if (u < cutoff)*/ std::sort(nbrs, nbrs + noNeigh, compAsc);
 			
 			for (unsigned nbr = 0; nbr < noNeigh; ++nbr)
 			{
@@ -617,6 +627,99 @@ unsigned* CSR<T>::rcm()
 	delete[] visited;
 	delete[] q;
 	delete[] nbrs;
+	delete csr;
+
+	for (unsigned u = 0; u < cutoff; ++u)
+	{
+		inversePermutation[u] = cutoff - 1 - inversePermutation[u];
+	}
+
+	for (unsigned u = cutoff; u < m_N; ++u)
+	{
+		inversePermutation[u] = u;
+	}
+
+	applyPermutation(inversePermutation);
+
+	return inversePermutation;
+}
+
+template <class T>
+CSR<T>* CSR<T>::symmetrize()
+{
+    std::vector<std::vector<unsigned>> adj(m_N);
+	for (unsigned i = 0; i < m_N; ++i)
+	{
+		for (unsigned nnz = m_RowPtrs[i]; nnz < m_RowPtrs[i + 1]; ++nnz)
+		{
+			unsigned j = m_Cols[nnz];
+			adj[i].emplace_back(j);
+			if (i != j)
+			{
+				adj[j].emplace_back(i);
+			}
+
+		}
+	}
+
+	unsigned nnz = 0;
+	#pragma omp parallel num_threads(omp_get_max_threads())
+	{
+		unsigned tid = omp_get_thread_num();
+		unsigned noThreads = omp_get_num_threads();
+		unsigned chunkSize = m_N / noThreads + (m_N % noThreads != 0);
+
+		unsigned s = tid * chunkSize;
+		unsigned e = std::min(s + chunkSize, m_N);
+
+		unsigned localNNZ = 0;
+		for (unsigned i = s; i < e; ++i)
+		{
+			auto& list = adj[i];
+			std::sort(list.begin(), list.end());
+			list.erase(std::unique(list.begin(), list.end()), list.end());
+
+			localNNZ += static_cast<unsigned>(list.size());
+		}
+
+		#pragma omp critical
+		{
+			nnz += localNNZ;
+		}
+	}
+
+	CSR* csr = new CSR;
+	csr->m_N = m_N;
+	csr->m_NNZ = nnz;
+	csr->m_RowPtrs = new unsigned[csr->m_N + 1];
+	csr->m_Cols = new unsigned[csr->m_NNZ];
+    csr->m_Vals = new T[csr->m_NNZ];
+	csr->m_VirtualRowPtrs = nullptr;
+	csr->m_VirtualToReal = nullptr;
+	csr->m_RealPtrs = nullptr;
+
+	csr->m_RowPtrs[0] = 0;
+	for (unsigned i = 0; i < m_N; ++i)
+	{
+		csr->m_RowPtrs[i + 1] = csr->m_RowPtrs[i] + adj[i].size();
+		std::copy(adj[i].begin(), adj[i].end(), csr->m_Cols + csr->m_RowPtrs[i]);
+	}
+
+    return csr;
+}
+
+template <class T>
+unsigned* CSR<T>::gorder(unsigned windowSize)
+{
+	Gorder::Graph g;
+	g.setFilename("gorder");
+	g.readGraph(m_N, m_NNZ, m_RowPtrs, m_Cols);
+	g.Transform();
+	std::vector<long long int> order;
+	g.GorderGreedy(order, windowSize);
+
+	unsigned* inversePermutation = new unsigned[m_N];
+	std::copy(order.data(), order.data() + m_N, inversePermutation);
 
 	applyPermutation(inversePermutation);
 
