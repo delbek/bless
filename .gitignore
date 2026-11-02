@@ -3,7 +3,8 @@ build/
 articles/
 res/
 run_cluster.sh
-microbenchmarks/
+microbenchmarks/build/
+microbenchmarks/__pycache__/
 third_party/
 *.csv
 q/

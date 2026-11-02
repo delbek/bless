@@ -1678,7 +1678,7 @@ std::vector<ShortestPathResult> BellmanFord::bellmanFordIntFilteredLazyVirtualFu
     u64 persistingBytes = std::min(static_cast<u64>(PERSISTENT_CACHE_SIZE) * 1024 * 1024, static_cast<u64>(prop.persistingL2CacheMaxSize));
     gpuErrchk(cudaDeviceSetLimit(cudaLimitPersistingL2CacheSize, persistingBytes));
     gpuErrchk(cudaDeviceGetLimit(&persistingBytes, cudaLimitPersistingL2CacheSize));
-    unsigned noVerticesPersisting = std::min(static_cast<u64>(n), persistingBytes / sizeof(unsigned));
+    unsigned noVerticesPersisting = (std::min(static_cast<u64>(n), persistingBytes / sizeof(unsigned)));
 
     int gridSize, blockSize;
     gpuErrchk(cudaOccupancyMaxPotentialBlockSizeVariableSMem(
@@ -1791,6 +1791,7 @@ std::vector<ShortestPathResult> BellmanFord::bellmanFordIntFilteredLazyVirtualFu
     }
     // launch
 
+    delete[] nonzeros;
     delete[] topkQueue;
 
     gpuErrchk(cudaCtxResetPersistingL2Cache());
@@ -1799,7 +1800,6 @@ std::vector<ShortestPathResult> BellmanFord::bellmanFordIntFilteredLazyVirtualFu
     gpuErrchk(cudaFree(d_N))
     gpuErrchk(cudaFree(d_VirtualRowPtrs))
     gpuErrchk(cudaFree(d_Nonzeros))
-    delete[] nonzeros;
     gpuErrchk(cudaFree(d_VirtualToReal))
     gpuErrchk(cudaFree(d_RealPtrs))
     gpuErrchk(cudaFree(d_Distances))

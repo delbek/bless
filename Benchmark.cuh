@@ -201,17 +201,8 @@ double Benchmark::run(const Matrix& matrix, const Config& config)
     //
     
     //csr->createDirectedWeightedGraph(matrix.filename + "_weighted.mtx");
-
-    double start = omp_get_wtime();
-    unsigned* indegreePermutation = csr->indegreeOrder();
-    std::cout << "Indegree sorting took: " << omp_get_wtime() - start << " seconds." << std::endl;
-    unsigned cutoff = csr->getN() - std::min(PERSISTENT_CACHE_SIZE * 1024 * 256, csr->getN());
-    start = omp_get_wtime();
-    unsigned* rcmPermutation = csr->partialRCM(cutoff);
-    std::cout << "Partial RCM took: " << omp_get_wtime() - start << " seconds." << std::endl;
-    unsigned* inversePermutation = chainPermutations(csr->getN(), indegreePermutation, rcmPermutation);
     
-    //unsigned* inversePermutation = csr->indegreeOrder();
+    unsigned* inversePermutation = csr->indegreeOrder();
     unsigned* permutation = new unsigned[csr->getN()];
     for (unsigned old = 0; old < csr->getN(); ++old)
     {
