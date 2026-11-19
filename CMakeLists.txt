@@ -27,13 +27,9 @@ find_package(CURL REQUIRED)
 #
 
 include_directories(.)
-include_directories(Gorder)
 
 add_executable(shortest
     main.cu
-    Gorder/Graph.cpp
-    Gorder/Util.cpp
-    Gorder/UnitHeap.cpp
 )
 
 target_link_libraries(shortest PRIVATE

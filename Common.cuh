@@ -178,9 +178,9 @@ void verifyCorrectness(unsigned n, unsigned* reference, unsigned* result)
     }
 }
 
-unsigned rand(unsigned min, unsigned max)
+unsigned rand(unsigned min, unsigned max, unsigned seed)
 {
-    static thread_local std::mt19937 gen(std::random_device{}());
+    static thread_local std::mt19937 gen(seed);
     std::uniform_int_distribution<unsigned> dist(min, max);
     return dist(gen);
 }

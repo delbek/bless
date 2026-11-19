@@ -122,11 +122,11 @@ void Benchmark::test(const Config& config)
         config.matrixName
         /*
         "com-Friendster.mtx_weighted",
-        "GAP-twitter",
-        "GAP-kron",
-        "GAP-urand",
-        "GAP-web",
-        "mawi_201512020330",
+        "GAP-twitter.mtx_weighted",
+        "GAP-kron.mtx_weighted",
+        "GAP-urand.mtx_weighted",
+        "GAP-web.mtx_weighted",
+        "mawi_201512020330.mtx_weighted",
         "it-2004.mtx_weighted",
         "nlpkkt240.mtx_weighted",
         "uk-2005.mtx_weighted"
@@ -146,8 +146,9 @@ void Benchmark::test(const Config& config)
     }
 
     std::cout << "************************************************************************************************************************" << std::endl;
-    for (const auto& matrix: matrices)
+    for (unsigned i = 0; i < matrices.size(); ++i)
     {
+        const auto& matrix = matrices[i];
         std::cout << "Graph valid: " << matrix.isValid << std::endl;
         if (!matrix.isValid) continue;
 
@@ -200,7 +201,7 @@ double Benchmark::run(const Matrix& matrix, const Config& config)
     std::cout << "CSR construction completed in: " << endCSR - startCSR << " seconds." << std::endl;
     //
     
-    //csr->createDirectedWeightedGraph(matrix.filename + "_weighted.mtx");
+    //csr->createDirectedWeightedGraph(matrix.filename + "_weighted.mtx", 1, 255);
     
     unsigned* inversePermutation = csr->indegreeOrder();
     unsigned* permutation = new unsigned[csr->getN()];

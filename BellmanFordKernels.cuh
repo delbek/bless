@@ -182,6 +182,9 @@ namespace BellmanFordKernels
                 unsigned e = rowPtrs[u + 1];
                 for (unsigned ptr = s + laneID; ptr < e; ptr += virtualWarpSize)
                 {
+                    #ifdef PROFILING
+                    ++relaxedCount;
+                    #endif
                     unsigned v = cols[ptr];
                     unsigned newDistance = distanceU + vals[ptr];
                     if (newDistance < static_cast<unsigned>(distances[v] >> 32))
@@ -189,9 +192,6 @@ namespace BellmanFordKernels
                         unsigned long long op = (static_cast<unsigned long long>(newDistance) << 32);
                         op |= iter;
                         unsigned long long old = atomicMin(distances + v, op);
-                        #ifdef PROFILING
-                        ++relaxedCount;
-                        #endif
                         if (old > op && static_cast<unsigned>(old & 0xFFFFFFFF) != iter)
                         {
                             frontierNext[atomicAdd(frontierNextSize, 1)] = v;
@@ -262,12 +262,12 @@ namespace BellmanFordKernels
                 unsigned e = loadL1normalL2stream(virtualRowPtrs + uVirtual + 1);
                 for (unsigned ptr = s + laneID; ptr < e; ptr += virtualWarpSize) // tail divergence could be significant
                 {
-                    u32x2 nonzero = nonzeros[ptr];
-                    unsigned newDistance = distanceU + nonzero.y;
-                    unsigned oldDistance = __ldcg(distancesNext + nonzero.x);
                     #ifdef PROFILING
                     ++relaxedCount;
                     #endif
+                    u32x2 nonzero = nonzeros[ptr];
+                    unsigned newDistance = distanceU + nonzero.y;
+                    unsigned oldDistance = __ldcg(distancesNext + nonzero.x);
                     if (newDistance < oldDistance)
                     {
                         atomicMin(distancesNext + nonzero.x, newDistance);
@@ -435,15 +435,15 @@ namespace BellmanFordKernels
                 unsigned updatedThreshold = 0;
                 for (unsigned ptr = s + laneID; ptr < e; ptr += virtualWarpSize)
                 {
+                    #ifdef PROFILING
+                    ++relaxedCount;
+                    #endif
                     u32x2 nonzero = nonzeros[ptr];
                     unsigned newDistance = distance + nonzero.y;
                     unsigned oldDistance = __ldcg(distancesNext + nonzero.x);
                     unsigned bound = min(oldDistance, newDistance);
                     unsigned newThreshold = bound > nonzero.y ? bound - nonzero.y : 0;
                     updatedThreshold = newThreshold > updatedThreshold ? newThreshold : updatedThreshold;
-                    #ifdef PROFILING
-                    ++relaxedCount;
-                    #endif
                     if (newDistance < oldDistance)
                     {
                         atomicMin(distancesNext + nonzero.x, newDistance);
@@ -587,12 +587,12 @@ namespace BellmanFordKernels
 
                 for (unsigned ptr = s + laneID; ptr < e; ptr += virtualWarpSize)
                 {
-                    u32x2 nonzero = nonzeros[ptr];
-                    unsigned newDistance = distance + nonzero.y;
-                    unsigned oldDistance = __ldcg(distancesNext + nonzero.x);
                     #ifdef PROFILING
                     ++relaxedCount;
                     #endif
+                    u32x2 nonzero = nonzeros[ptr];
+                    unsigned newDistance = distance + nonzero.y;
+                    unsigned oldDistance = __ldcg(distancesNext + nonzero.x);
                     if (newDistance < oldDistance)
                     {
                         ++activeVertices;
@@ -841,12 +841,12 @@ namespace BellmanFordKernels
 
                 for (unsigned ptr = s + laneID; ptr < e; ptr += virtualWarpSize)
                 {
-                    u32x2 nonzero = nonzeros[ptr];
-                    unsigned newDistance = distance + nonzero.y;
-                    unsigned oldDistance = __ldcg(distancesNext + nonzero.x);
                     #ifdef PROFILING
                     ++relaxedCount;
                     #endif
+                    u32x2 nonzero = nonzeros[ptr];
+                    unsigned newDistance = distance + nonzero.y;
+                    unsigned oldDistance = __ldcg(distancesNext + nonzero.x);
                     if (newDistance < oldDistance)
                     {
                     	atomicMin(distancesNext + nonzero.x, newDistance);
@@ -1077,14 +1077,14 @@ namespace BellmanFordKernels
                 
                 for (unsigned ptr = s + laneID; ptr < e; ptr += virtualWarpSize)
                 {
+                    #ifdef PROFILING
+                    ++relaxedCount;
+                    #endif
                     u32x2 nonzero = nonzeros[ptr];
                     unsigned newDistance = distance + nonzero.y;
                     unsigned oldDistance = __ldcg(distancesNext + nonzero.x);
                     if (newDistance < oldDistance)
                     {
-                        #ifdef PROFILING
-                        ++relaxedCount;
-                        #endif
                     	atomicMin(distancesNext + nonzero.x, newDistance);
                     }
                 }
@@ -1484,14 +1484,14 @@ namespace BellmanFordKernels
                 
                 for (unsigned ptr = s + laneID; ptr < e; ptr += virtualWarpSize)
                 {
+                    #ifdef PROFILING
+                    ++relaxedCount;
+                    #endif
                     u32x2 nonzero = nonzeros[ptr];
                     unsigned newDistance = distance + nonzero.y;
                     unsigned oldDistance = __ldcg(distancesNext + nonzero.x);
                     if (newDistance < oldDistance)
                     {
-                        #ifdef PROFILING
-                        ++relaxedCount;
-                        #endif
                     	atomicMin(distancesNext + nonzero.x, newDistance);
                         #ifdef PROFILING
                         unsigned oldParent = parents[nonzero.x];
@@ -1693,12 +1693,12 @@ namespace BellmanFordKernels
                     
                     for (unsigned ptr = s + laneID; ptr < e; ptr += virtualWarpSize)
                     {
-                        u32x2 nonzero = nonzeros[ptr];
-                        unsigned newDistance = distance + nonzero.y;
-                        unsigned oldDistance = __ldcg(distancesNext + nonzero.x);
                         #ifdef PROFILING
                         ++relaxedCount;
                         #endif
+                        u32x2 nonzero = nonzeros[ptr];
+                        unsigned newDistance = distance + nonzero.y;
+                        unsigned oldDistance = __ldcg(distancesNext + nonzero.x);
                         if (newDistance < oldDistance)
                         {
                             atomicMin(distancesNext + nonzero.x, newDistance);
@@ -1960,12 +1960,12 @@ namespace BellmanFordKernels
                     
                     for (unsigned ptr = s + laneID; ptr < e; ptr += virtualWarpSize)
                     {
-                        u32x2 nonzero = nonzeros[ptr];
-                        unsigned newDistance = distance + nonzero.y;
-                        unsigned oldDistance = __ldcg(distancesNext + nonzero.x);
                         #ifdef PROFILING
                         ++relaxedCount;
                         #endif
+                        u32x2 nonzero = nonzeros[ptr];
+                        unsigned newDistance = distance + nonzero.y;
+                        unsigned oldDistance = __ldcg(distancesNext + nonzero.x);
                         if (newDistance < oldDistance)
                         {
                             atomicMin(distancesNext + nonzero.x, newDistance);
@@ -1987,14 +1987,14 @@ namespace BellmanFordKernels
                     unsigned updatedDistance = distance;
                     for (unsigned ptr = s; ptr < e; ++ptr)
                     {
+                        #ifdef PROFILING
+                        ++relaxedCount;
+                        #endif
                         u32x2 nonzero = cscNonzeros[ptr];
                         unsigned newDistance = __ldcg(distancesNext + nonzero.x);
                         if (newDistance != UNSIGNED_MAX)
                         {
                             newDistance += nonzero.y;
-                            #ifdef PROFILING
-                            ++relaxedCount;
-                            #endif
                             if (newDistance < updatedDistance)
                             {
                                 updatedDistance = newDistance;
@@ -2275,12 +2275,12 @@ namespace BellmanFordKernels
                 
                 for (unsigned ptr = s + laneID; ptr < e; ptr += virtualWarpSize)
                 {
-                    u32x2 nonzero = nonzeros[ptr];
-                    unsigned newDistance = distance + nonzero.y;
-                    unsigned oldDistance = __ldcg(distancesNext + nonzero.x);
                     #ifdef PROFILING
                     ++relaxedCount;
                     #endif
+                    u32x2 nonzero = nonzeros[ptr];
+                    unsigned newDistance = distance + nonzero.y;
+                    unsigned oldDistance = __ldcg(distancesNext + nonzero.x);
                     if (newDistance < oldDistance)
                     {
                     	atomicMin(distancesNext + nonzero.x, newDistance);
@@ -2503,12 +2503,12 @@ namespace BellmanFordKernels
                 unsigned e = virtualRowPtrs[uVirtual + 1];
                 for (unsigned ptr = s + laneID; ptr < e; ptr += virtualWarpSize)
                 {
-                    u32x2 nonzero = nonzeros[ptr];
-                    unsigned newDistance = distanceU + nonzero.y;
-                    unsigned oldDistance = distances[nonzero.x];
                     #ifdef PROFILING
                     ++relaxedCount;
                     #endif
+                    u32x2 nonzero = nonzeros[ptr];
+                    unsigned newDistance = distanceU + nonzero.y;
+                    unsigned oldDistance = distances[nonzero.x];
                     if (newDistance < oldDistance)
                     {
                         atomicMin(distancesNext + nonzero.x, newDistance);
@@ -2633,12 +2633,12 @@ namespace BellmanFordKernels
                 unsigned e = virtualRowPtrs[uVirtual + 1];
                 for (unsigned ptr = s + laneID; ptr < e; ptr += virtualWarpSize)
                 {
-                    u32x2 nonzero = nonzeros[ptr]; // TEST: 5% - NORMAL: 8%
-                    unsigned newDistance = distanceU + nonzero.y;
-                    unsigned oldDistance = distances[nonzero.x]; // TEST: 8%
                     #ifdef PROFILING
                     ++relaxedCount;
                     #endif
+                    u32x2 nonzero = nonzeros[ptr]; // TEST: 5% - NORMAL: 8%
+                    unsigned newDistance = distanceU + nonzero.y;
+                    unsigned oldDistance = distances[nonzero.x]; // TEST: 8%
                     if (newDistance < oldDistance)
                     {
                         atomicMin(distancesNext + nonzero.x, newDistance);
@@ -2654,12 +2654,12 @@ namespace BellmanFordKernels
                 unsigned e = virtualRowPtrs[uVirtual + 1];
                 for (unsigned ptr = s + laneID; ptr < e; ptr += virtualWarpSize)
                 {
-                    u32x2 nonzero = nonzeros[ptr]; // TEST: 16% - NORMAL: 30%
-                    unsigned newDistance = distanceU + nonzero.y;
-                    unsigned oldDistance = __ldcg(distancesNext + nonzero.x); // TEST: 25%
                     #ifdef PROFILING
                     ++relaxedCount;
                     #endif
+                    u32x2 nonzero = nonzeros[ptr]; // TEST: 16% - NORMAL: 30%
+                    unsigned newDistance = distanceU + nonzero.y;
+                    unsigned oldDistance = __ldcg(distancesNext + nonzero.x); // TEST: 25%
                     if (newDistance < oldDistance)
                     {
                         atomicMin(distancesNext + nonzero.x, newDistance);

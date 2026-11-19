@@ -12,10 +12,6 @@
 #include <stdexcept>
 #include <queue>
 
-// Gorder
-#include "Graph.h"
-// Gorder
-
 template <class T>
 class CSR
 {
@@ -60,8 +56,7 @@ public:
 	void addShortcutEdges(T* landmarks, unsigned* vertices, unsigned k);
 
 	void markCoherentVertices();
-
-	void createDirectedWeightedGraph(const std::string& filename);
+	void createDirectedWeightedGraph(const std::string& filename, unsigned rangeLower, unsigned rangeUpper, unsigned seed = 42);
 
 private:
 	bool permutationCheck(unsigned* inversePermutation);
@@ -554,24 +549,6 @@ CSR<T>* CSR<T>::symmetrize()
 }
 
 template <class T>
-unsigned* CSR<T>::gorder(unsigned windowSize)
-{
-	Gorder::Graph g;
-	g.setFilename("gorder");
-	g.readGraph(m_N, m_NNZ, m_RowPtrs, m_Cols);
-	g.Transform();
-	std::vector<long long int> order;
-	g.GorderGreedy(order, windowSize);
-
-	unsigned* inversePermutation = new unsigned[m_N];
-	std::copy(order.data(), order.data() + m_N, inversePermutation);
-
-	applyPermutation(inversePermutation);
-
-	return inversePermutation;
-}
-
-template <class T>
 CSR<T>* CSR<T>::getCSC() // sorted CSC output by id
 {
 	CSR* csc = new CSR;
@@ -793,7 +770,7 @@ std::vector<std::pair<unsigned, unsigned>> CSR<T>::computeIndegrees()
 }
 
 template <class T>
-void CSR<T>::createDirectedWeightedGraph(const std::string& filename)
+void CSR<T>::createDirectedWeightedGraph(const std::string& filename, unsigned rangeLower, unsigned rangeUpper, unsigned seed)
 {
 	std::ofstream out(filename);
 	std::string header = "%%MatrixMarket matrix coordinate integer general\n"
@@ -810,13 +787,13 @@ void CSR<T>::createDirectedWeightedGraph(const std::string& filename)
 	"% aux: sources\n"
 	"% kind: directed weighted graph\n"
 	"%-------------------------------------------------------------------------------";
-	out << header << std::endl;
-	out << m_N << ' ' << m_N << ' ' << m_NNZ << std::endl;
+	out << header << '\n';
+	out << m_N << ' ' << m_N << ' ' << m_NNZ << '\n';
 	for (unsigned i = 0; i < m_N; ++i)
 	{
 		for (unsigned nnz = m_RowPtrs[i]; nnz < m_RowPtrs[i + 1]; ++nnz)
 		{
-			out << i + 1 << ' ' << m_Cols[nnz] + 1 << ' ' << rand(1, 255) << std::endl;
+			out << i + 1 << ' ' << m_Cols[nnz] + 1 << ' ' << rand(rangeLower, rangeUpper, seed) << '\n';
 		}
 	}
 	out.close();
