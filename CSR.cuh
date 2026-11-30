@@ -11,6 +11,7 @@
 #include <numeric>
 #include <stdexcept>
 #include <queue>
+#include <bit>
 
 template <class T>
 class CSR
@@ -35,6 +36,7 @@ public:
 
 	unsigned* outdegreeOrder(bool ascending = true);
 	unsigned* indegreeOrder(bool ascending = true);
+	unsigned* indegreeClassOrder();
 	void sortAdjByWeight(bool ascending = true);
 	void sortAdjById(bool ascending = true);
 	void sortAdjByIndegree(bool ascending = true);
@@ -46,6 +48,7 @@ public:
 
 	// for virtual graph
 	[[nodiscard]] inline unsigned& getVirtualN() {return m_VirtualN;}
+	[[nodiscard]] inline unsigned& getVirtualMaxDegree() {return m_VirtualMaxDegree;}
 	[[nodiscard]] inline unsigned*& getVirtualRowPtrs() {return m_VirtualRowPtrs;}
 	[[nodiscard]] inline unsigned*& getVirtualToReal() {return m_VirtualToReal;}
 	[[nodiscard]] inline unsigned*& getRealPtrs() {return m_RealPtrs;}
@@ -72,6 +75,7 @@ private:
 
 	// for virtual graph
 	unsigned m_VirtualN;
+	unsigned m_VirtualMaxDegree;
 	unsigned* m_VirtualRowPtrs;
 	unsigned* m_VirtualToReal;
 	unsigned* m_RealPtrs;
@@ -249,6 +253,92 @@ unsigned* CSR<T>::indegreeOrder(bool ascending)
 	for (unsigned i = 0; i < m_N; ++i)
 	{
 		inversePermutation[indegrees[i].first] = i;
+	}
+	applyPermutation(inversePermutation);
+
+	return inversePermutation;
+}
+
+template <class T>
+unsigned* CSR<T>::indegreeClassOrder()
+{
+	auto indegrees = this->computeIndegrees();
+
+	auto indegreeClass = [](unsigned degree) -> unsigned
+	{
+		unsigned long long x = static_cast<unsigned long long>(degree) + 1;
+		unsigned log = std::bit_width(x) - 1;
+		unsigned mantissa = (log >= 2) ? ((x >> (log - 2)) & 3) : ((x << (2 - log)) & 3);
+		return 4 * log + mantissa;
+	};
+	constexpr unsigned NO_CLASSES = 4 * 34;
+
+	std::vector<unsigned> nonSinkPositions(NO_CLASSES, 0);
+	std::vector<unsigned> sinkPositions(NO_CLASSES, 0);
+	for (unsigned i = 0; i < m_N; ++i)
+	{
+		bool sink = m_RowPtrs[i + 1] == m_RowPtrs[i];
+		++(sink ? sinkPositions : nonSinkPositions)[indegreeClass(indegrees[i].second)];
+	}
+	unsigned total = 0;
+	for (unsigned c = NO_CLASSES; c-- > 0; )
+	{
+		unsigned count = nonSinkPositions[c];
+		nonSinkPositions[c] = total;
+		total += count;
+	}
+	for (unsigned c = NO_CLASSES; c-- > 0; )
+	{
+		unsigned count = sinkPositions[c];
+		sinkPositions[c] = total;
+		total += count;
+	}
+
+	std::vector<unsigned> bfsOrder;
+	unsigned root = 0;
+	unsigned maxDegree = 0;
+	for (unsigned i = 0; i < m_N; ++i)
+	{
+		unsigned degree = m_RowPtrs[i + 1] - m_RowPtrs[i];
+		if (degree > maxDegree)
+		{
+			maxDegree = degree;
+			root = i;
+		}
+	}
+	std::vector<bool> visited(m_N, false);
+	bfsOrder.reserve(m_N);
+	bfsOrder.emplace_back(root);
+	visited[root] = true;
+	for (unsigned head = 0; head < bfsOrder.size(); ++head)
+	{
+		unsigned i = bfsOrder[head];
+		for (unsigned nnz = m_RowPtrs[i]; nnz < m_RowPtrs[i + 1]; ++nnz)
+		{
+			unsigned j = m_Cols[nnz];
+			if (!visited[j])
+			{
+				visited[j] = true;
+				bfsOrder.emplace_back(j);
+			}
+		}
+	}
+
+	unsigned* inversePermutation = new unsigned[m_N];
+	std::fill(inversePermutation, inversePermutation + m_N, UNSIGNED_MAX);
+	auto place = [&](unsigned i)
+	{
+		if (inversePermutation[i] != UNSIGNED_MAX) return;
+		bool sink = m_RowPtrs[i + 1] == m_RowPtrs[i];
+		inversePermutation[i] = (sink ? sinkPositions : nonSinkPositions)[indegreeClass(indegrees[i].second)]++;
+	};
+	for (unsigned i: bfsOrder)
+	{
+		place(i);
+	}
+	for (unsigned i = 0; i < m_N; ++i)
+	{
+		place(i);
 	}
 	applyPermutation(inversePermutation);
 
@@ -435,6 +525,7 @@ void CSR<T>::createVirtualGraph(unsigned maxDegree)
 	}
 
 	m_VirtualN = 0;
+	m_VirtualMaxDegree = maxDegree;
 	for (unsigned i = 0; i < m_N; ++i)
 	{
 		unsigned total = m_RowPtrs[i + 1] - m_RowPtrs[i];

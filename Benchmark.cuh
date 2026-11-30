@@ -6,8 +6,8 @@
 #include "Common.cuh"
 #include "CSR.cuh"
 #include "SuiteSparseMatrixDownloader.hpp"
+//#include "DeltaStepping.cuh"
 #include "BellmanFord.cuh"
-#include "DeltaStepping.cuh"
 
 struct Config
 {
@@ -119,8 +119,7 @@ void Benchmark::test(const Config& config)
     SuiteSparseDownloader::MatrixFilter filter;
 
     filter.names = {
-        config.matrixName
-        /*
+        //config.matrixName
         "com-Friendster.mtx_weighted",
         "GAP-twitter.mtx_weighted",
         "GAP-kron.mtx_weighted",
@@ -130,7 +129,6 @@ void Benchmark::test(const Config& config)
         "it-2004.mtx_weighted",
         "nlpkkt240.mtx_weighted",
         "uk-2005.mtx_weighted"
-        */
     };
 
     std::vector<SuiteSparseDownloader::MatrixInfo> matrices;
@@ -203,7 +201,7 @@ double Benchmark::run(const Matrix& matrix, const Config& config)
     
     //csr->createDirectedWeightedGraph(matrix.filename + "_weighted.mtx", 1, 255);
     
-    unsigned* inversePermutation = csr->indegreeOrder();
+    unsigned* inversePermutation = csr->indegreeClassOrder();
     unsigned* permutation = new unsigned[csr->getN()];
     for (unsigned old = 0; old < csr->getN(); ++old)
     {
@@ -216,16 +214,24 @@ double Benchmark::run(const Matrix& matrix, const Config& config)
     }
     
     csr->sortAdjById();
-    csr->createVirtualGraph(128);
+    csr->createVirtualGraph(32);
 
     BellmanFord bf(csr);
-    DeltaStepping ds(csr);
+    //DeltaStepping ds(csr);
  
     std::cout << "------------------------------------------" << std::endl;
 
     auto results = bf.bellmanFordIntFilteredLazyVirtualFullCoherentPSteppingV2PersistingMultiSource(sources);
+    //auto results = ds.nearFar(sources);
 
     std::cout << "------------------------------------------" << std::endl;
+
+    /*
+    for (unsigned i = 0; i < sources.size(); ++i)
+    {
+        verifyCorrectness(csr->getN(), reference[i].distances, results[i].distances);
+    }
+    */
     
     double average = 0;
     for (unsigned s = 0; s < sources.size(); ++s)

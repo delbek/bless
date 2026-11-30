@@ -1,13 +1,12 @@
 #pragma once
 
-#include <stdint.h>
 #include <cuda_runtime.h>
 
 // 1 x unsigned
-using u8 = uint8_t;
-using u16 = uint16_t;
-using u32 = uint32_t;
-using u64 = uint64_t;
+using u8 = unsigned char;
+using u16 = unsigned short;
+using u32 = unsigned;
+using u64 = unsigned long long;
 
 // 2 x unsigned
 using u8x2 = uchar2;
@@ -36,10 +35,10 @@ using f32x4 = float4;
 using f64x4 = double4_32a;
 
 // 1 x signed
-using i8 = int8_t;
-using i16 = int16_t;
-using i32 = int32_t;
-using i64 = int64_t;
+using i8 = char;
+using i16 = short;
+using i32 = int;
+using i64 = int long long;
 
 // 2 x signed
 using i8x2 = char2;

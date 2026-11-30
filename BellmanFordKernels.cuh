@@ -1,9 +1,35 @@
 #pragma once
 
+#include <climits>
+
 #include "Common.cuh"
 
 namespace BellmanFordKernels
 {
+    constexpr u32 SURVIVOR_CAPACITY = 2 * WARP_SIZE;
+    constexpr u32 PUSH_CAPACITY = 4 * WARP_SIZE;
+    constexpr u32 SHARED_BYTES_PER_WARP = sizeof(u32x2) * SURVIVOR_CAPACITY + sizeof(u32) * PUSH_CAPACITY;
+    constexpr u32 BIG_PUSH_THRESHOLD = WARP_SIZE * PUSH_CAPACITY;
+    constexpr u32 BIG_PUSH_CAPACITY = 1024;
+
+    constexpr i32 NO_CUT = INT_MIN;
+    constexpr u32 HUB_CANDIDATES = 4096;
+    constexpr u32 HUB_SAMPLES = 4;
+    constexpr u32 HUB_SCORE_CAP = 0x3FFFFFFF;
+    constexpr u32 MIN_BOUND_BITS = 4;
+
+    struct HubParameters
+    {
+        u32 vertex;
+        u32 vertexBits;
+        u32 vertexMask;
+        u32 weightMask;
+        u32 boundShift;
+        u32 noBound;
+        const i32* virtualMinKeys;
+        const i32* realMinKeys;
+    };
+
     struct BellmanFordPerformance
     {
         unsigned noLevels;
@@ -1186,117 +1212,381 @@ namespace BellmanFordKernels
         #endif
     }
 
-    __global__ void psteppingV2Final(   const unsigned* const __restrict__ nPtr,
+    __global__ void psteppingV2Final(   const unsigned* const __restrict__ sinkStartPtr,
+                                        const unsigned* const __restrict__ noSinkEdgesPtr,
                                         const unsigned* const __restrict__ virtualRowPtrs,
                                         const u32x2* const __restrict__ nonzeros,
+                                        const unsigned* const __restrict__ sinkSources,
+                                        const u32x2* const __restrict__ sinkEdges,
                                         const unsigned* const __restrict__ virtualToReal,
                                         const unsigned* const __restrict__ realPtrs,
                                         unsigned* const __restrict__ distances,
-                                        unsigned* const __restrict__ distancesNext,
                                         u32x2* const __restrict__ topkQueue,
                                         unsigned* const __restrict__ frontier,
                                         unsigned* const __restrict__ frontierInitialSize,
-                                        unsigned* const __restrict__ frontierNextSize)
+                                        unsigned* const __restrict__ frontierNextSize,
+                                        unsigned* const __restrict__ dirtyVertices,
+                                        u32x4* const __restrict__ bigPushes,
+                                        unsigned* const __restrict__ bigPushCount,
+                                        const HubParameters hub,
+                                        BellmanFordPerformance* const __restrict__ performance)
     {
         auto warp = coalesced_threads();
         auto grid = this_grid();
         const unsigned threadID = blockIdx.x * blockDim.x + threadIdx.x;
         const unsigned noThreads = gridDim.x * blockDim.x;
 
-        const unsigned virtualWarpSize = WARP_SIZE;
-        const unsigned noWarps = noThreads / virtualWarpSize;
-        const unsigned warpID = threadID / virtualWarpSize;
-        const unsigned laneID = threadID % virtualWarpSize;
+        const unsigned noWarps = noThreads / WARP_SIZE;
+        const unsigned warpID = threadID / WARP_SIZE;
+        const unsigned laneID = threadID % WARP_SIZE;
+        const unsigned noWarpsBlock = blockDim.x / WARP_SIZE;
+        const unsigned warpInBlock = threadIdx.x / WARP_SIZE;
 
-        unsigned n = *nPtr;
+        extern __shared__ u32 smem[];
+        u32x2* survivors = reinterpret_cast<u32x2*>(smem);
+        u32* pushes = reinterpret_cast<u32*>(survivors + noWarpsBlock * SURVIVOR_CAPACITY);
+        u32x2* survivorBuffer = survivors + warpInBlock * SURVIVOR_CAPACITY;
+        u32* pushBuffer = pushes + warpInBlock * PUSH_CAPACITY;
+        u32 survivorCount = 0;
+        u32 pushCount = 0;
+        u32 hubDistance;
+
+        // must be executed by all threads of the warp
+        auto flushPushBuffer = [&]()
+        {
+            warp.sync();
+            u32 base;
+            if (laneID == 0)
+            {
+                base = atomicAdd(frontierNextSize, pushCount);
+            }
+            base = warp.shfl(base, 0);
+            for (u32 i = laneID; i < pushCount; i += WARP_SIZE)
+            {
+                __stcg(frontier + base + i, pushBuffer[i]);
+            }
+            warp.sync();
+            pushCount = 0;
+        };
+
+        unsigned sinkStart = *sinkStartPtr;
+        unsigned noWords = (sinkStart + 31) / 32;
 
         unsigned currQueueSize = loadL1normalL2stream(frontierInitialSize);
         unsigned level = 0;
         while (currQueueSize != 0)
         {
-            for (unsigned i = warpID; i < currQueueSize; i += noWarps)
+            #ifdef PROFILING
+            if (threadID == 0)
             {
-                unsigned virtualID = loadL1normalL2stream(frontier + i);
-                unsigned realID = loadL1normalL2stream(virtualToReal + virtualID);
-                unsigned distance = __ldcg(distancesNext + realID);
+                performance->levelTime[performance->noLevels] = getTime();
+                performance->numFrontiers[performance->noLevels] = currQueueSize;
+                ++performance->noLevels;
+            }
+            unsigned relaxedCount = 0;
+            unsigned noReal = 0;
+            #endif
+            hubDistance = (hub.vertex != UNSIGNED_MAX) ? __ldcg(distances + hub.vertex) : UNSIGNED_MAX;
+            for (unsigned base = warpID * WARP_SIZE; base < currQueueSize; base += noWarps * WARP_SIZE)
+            {
+                unsigned i = base + laneID < currQueueSize ? base + laneID : UNSIGNED_MAX;
 
-                unsigned s = loadL1normalL2stream(virtualRowPtrs + virtualID);
-                unsigned e = loadL1normalL2stream(virtualRowPtrs + virtualID + 1);
-                
-                for (unsigned ptr = s + laneID; ptr < e; ptr += virtualWarpSize)
+                unsigned virtualID;
+                unsigned realID;
+                unsigned distance;
+                unsigned s;
+                unsigned e;
+                if (i != UNSIGNED_MAX)
                 {
-                    u32x2 nonzero = nonzeros[ptr];
-                    unsigned newDistance = distance + nonzero.y;
-                    unsigned oldDistance = __ldcg(distancesNext + nonzero.x);
-                    if (newDistance < oldDistance)
+                    virtualID = loadL1normalL2stream(frontier + i);
+                    realID = loadL1normalL2stream(virtualToReal + virtualID);
+                    distance = __ldcg(distances + realID);
+
+                    if (hubDistance != UNSIGNED_MAX)
                     {
-                    	atomicMin(distancesNext + nonzero.x, newDistance);
+                        i32 minKey = hub.virtualMinKeys[virtualID];
+                        if (minKey != NO_CUT && minKey > static_cast<i64>(hubDistance) - distance)
+                        {
+                            i = UNSIGNED_MAX;
+                        };
+                    }
+
+                    if (i != UNSIGNED_MAX)
+                    {
+                        s = loadL1normalL2stream(virtualRowPtrs + virtualID);
+                        e = loadL1normalL2stream(virtualRowPtrs + virtualID + 1);
+                    }
+                }
+
+                unsigned count = i != UNSIGNED_MAX ? e - s : 0;
+                unsigned scan = count;
+
+                #pragma unroll
+                for (u32 stride = 1; stride < WARP_SIZE; stride <<= 1)
+                {
+                    u32 from = warp.shfl_up(scan, stride);
+                    if (laneID >= stride) scan += from;
+                }
+                u32 total = warp.shfl(scan, WARP_SIZE - 1);
+
+                for (unsigned pos = 0; pos < total; pos += WARP_SIZE)
+                {
+                    unsigned idx = pos + laneID;
+                    u32 owner = 0;
+                    #pragma unroll
+                    for (u32 step = WARP_SIZE >> 1; step > 0; step >>= 1)
+                    {
+                        if (warp.shfl(scan, owner + step - 1) <= idx) owner += step;
+                    }
+                    unsigned ownerS = warp.shfl(s, owner);
+                    unsigned ownerFirst = warp.shfl(scan - count, owner);
+                    unsigned ownerDistance = warp.shfl(distance, owner);
+                    bool survived = false;
+                    u32 target;
+                    unsigned newDistance;
+                    if (idx < total)
+                    {
+                        #ifdef PROFILING
+                        ++relaxedCount;
+                        #endif
+                        u32x2 nonzero = nonzeros[ownerS + idx - ownerFirst];
+                        u64 packed = (static_cast<u64>(nonzero.y) << 32) | nonzero.x;
+                        target = static_cast<u32>(packed) & hub.vertexMask;
+                        u32 weight = static_cast<u32>(packed >> hub.vertexBits) & hub.weightMask;
+                        u32 bound = static_cast<u32>(packed >> hub.boundShift);
+                        newDistance = ownerDistance + weight;
+                        if (bound == hub.noBound || hubDistance == UNSIGNED_MAX || newDistance <= hubDistance + bound)
+                        {
+                            survived = true;
+                        }
+                    }
+                    unsigned mask = warp.ballot(survived);
+                    if (survived)
+                    {
+                        survivorBuffer[survivorCount + __popc(mask & ((1u << laneID) - 1))] = {target, newDistance};
+                    }
+                    survivorCount += __popc(mask);
+                    if (survivorCount >= WARP_SIZE)
+                    {
+                        warp.sync();
+                        u32x2 update = survivorBuffer[laneID];
+                        if (update.y < __ldcg(distances + update.x))
+                        {
+                            atomicOr(dirtyVertices + (update.x / 32), (1u << (update.x & 31)));
+                            atomicMin(distances + update.x, update.y);
+                        }
+                        if (WARP_SIZE + laneID < survivorCount) survivorBuffer[laneID] = survivorBuffer[WARP_SIZE + laneID];
+                        survivorCount -= WARP_SIZE;
+                        warp.sync();
                     }
                 }
             }
+            warp.sync();
+            if (laneID < survivorCount)
+            {
+                u32x2 update = survivorBuffer[laneID];
+                if (update.y < __ldcg(distances + update.x))
+                {
+                    atomicOr(dirtyVertices + (update.x / 32), (1u << (update.x & 31)));
+                    atomicMin(distances + update.x, update.y);
+                }
+            }
+            survivorCount = 0;
             if (threadID == 0)
             {
                 __stcg(frontierNextSize, 0);
+                __stcg(bigPushCount, 0);
             }
+            #ifdef PROFILING
+            relaxedCount = reduce(warp, relaxedCount, plus<unsigned>());
+            if (laneID == 0) atomicAdd(performance->numRelaxations + level, relaxedCount);
+            #endif
 
             grid.sync();
 
-            for (unsigned i = threadID; i < n; i += noThreads)
+            #ifdef PROFILING
+            if (threadID == 0)
             {
-                unsigned distanceCurr = loadL1bypassL2stream(distances + i);
-                unsigned distanceNext = __ldcg(distancesNext + i);
-                if (distanceCurr != distanceNext)
+                performance->lazyCost[performance->noLevels] = getTime();
+            }
+            #endif
+
+            for (u32 base = warpID * WARP_SIZE; base < noWords; base += noWarps * WARP_SIZE)
+            {
+                hubDistance = (hub.vertex != UNSIGNED_MAX) ? __ldcg(distances + hub.vertex) : UNSIGNED_MAX;
+                
+                u32 word = (base + laneID < noWords) ? __ldcg(dirtyVertices + base + laneID) : 0;
+                u32 newWord;
+                u32 nonzero = warp.ballot(word != 0);
+                while (nonzero)
                 {
-                    auto coalesced = coalesced_threads();
-                    unsigned hashed = hash(i, level);
-                    unsigned slotid = (((reduce(coalesced, hashed, bit_xor<unsigned>()) + coalesced.thread_rank())) & (MAX_QUEUE_SIZE - 1));
-                    u32x2 slot = topkQueue[slotid];
-                    if (distanceNext < slot.x)
+                    u32 owner = __ffs(nonzero) - 1;
+                    nonzero &= nonzero - 1;
+                    u32 ownerBits = warp.shfl(word, owner);
+                    u32 i = (base + owner) * WARP_SIZE + laneID;
+                    bool keep = false;
+                    if ((ownerBits >> laneID) & 1)
                     {
-                        topkQueue[slotid] = {distanceNext, i};
+                        u32 distance = __ldcg(distances + i);
+                        bool skip = loadL1bypassL2stream(realPtrs + i) == loadL1bypassL2stream(realPtrs + i + 1);
+                        if (!skip && hubDistance != UNSIGNED_MAX)
+                        {
+                            i32 minKey = hub.realMinKeys[i];
+                            skip = (minKey != NO_CUT && minKey > static_cast<i64>(hubDistance) - distance);
+                        }
+                        if (!skip)
+                        {
+                            keep = true;
+                            auto coalesced = coalesced_threads();
+                            unsigned hashed = hash(i, level);
+                            unsigned slotid = (((reduce(coalesced, hashed, bit_xor<unsigned>()) + coalesced.thread_rank())) & (MAX_QUEUE_SIZE - 1));
+                            u32x2 slot = topkQueue[slotid];
+                            if (distance < slot.x)
+                            {
+                                topkQueue[slotid] = {distance, i};
+                            }
+                        }
                     }
+                    u32 keepMask = warp.ballot(keep);
+                    if (laneID == owner) newWord = keepMask;
                 }
+                if (word != 0) dirtyVertices[base + laneID] = newWord;
             }
 
             grid.sync();
 
             for (unsigned i = threadID; i < MAX_QUEUE_SIZE; i += noThreads)
             {
+                u32 start = 0;
+                u32 count = 0;
                 u32x2 slot = topkQueue[i];
                 if (slot.y != UNSIGNED_MAX)
                 {
                     topkQueue[i] = {UNSIGNED_MAX, UNSIGNED_MAX};
-                    storeL1bypassL2stream(distances + slot.y, slot.x);
+                    atomicAnd(dirtyVertices + (slot.y / 32), ~(1u << (slot.y & 31)));
 
-                    unsigned start = loadL1bypassL2stream(realPtrs + slot.y);
-                    unsigned end = loadL1bypassL2stream(realPtrs + slot.y + 1);
-                    unsigned scan = end - start;
-                    if (scan)
+                    start = loadL1bypassL2stream(realPtrs + slot.y);
+                    u32 end = loadL1bypassL2stream(realPtrs + slot.y + 1);
+                    if (hubDistance != UNSIGNED_MAX)
                     {
-                        auto coalesced = coalesced_threads();
-                        for (unsigned stride = 1; stride < coalesced.size(); stride <<= 1)
+                        i64 theta = static_cast<i64>(hubDistance) - slot.x;
+                        u32 high = end;
+                        while (start < high)
                         {
-                            unsigned from = coalesced.shfl_up(scan, stride);
-                            if (coalesced.thread_rank() >= stride) scan += from;
+                            u32 middle = (start + high) / 2;
+                            i32 minKey = hub.virtualMinKeys[middle];
+                            if (minKey != NO_CUT && minKey > theta)
+                            {
+                                start = middle + 1;
+                            }
+                            else
+                            {
+                                high = middle;
+                            }
                         }
-                        unsigned base = 0;
-                        if (coalesced.thread_rank() == coalesced.size() - 1)
+                    }
+                    count = end - start;
+                    #ifdef PROFILING
+                    if (count) ++noReal;
+                    #endif
+                    if (count >= BIG_PUSH_THRESHOLD)
+                    {
+                        u32 bigID = atomicAdd(bigPushCount, 1);
+                        if (bigID < BIG_PUSH_CAPACITY)
                         {
-                            base = atomicAdd(frontierNextSize, scan);
-                        }
-                        base = coalesced.shfl(base, coalesced.size() - 1);
-                        for (unsigned vid = start; vid < end; ++vid)
-                        {
-                            __stcg(frontier + base + --scan, vid);
+                            u32 base = atomicAdd(frontierNextSize, count);
+                            bigPushes[bigID] = {base, start, count, 0};
+                            count = 0;
                         }
                     }
                 }
+
+                u32 scan = count;
+                for (u32 stride = 1; stride < WARP_SIZE; stride <<= 1)
+                {
+                    u32 from = warp.shfl_up(scan, stride);
+                    if (laneID >= stride) scan += from;
+                }
+                u32 total = warp.shfl(scan, WARP_SIZE - 1);
+
+                if (total > PUSH_CAPACITY)
+                {
+                    u32 base;
+                    if (laneID == WARP_SIZE - 1)
+                    {
+                        base = atomicAdd(frontierNextSize, total);
+                    }
+                    base = warp.shfl(base, WARP_SIZE - 1);
+                    for (u32 position = 0; position < total; position += WARP_SIZE)
+                    {
+                        u32 index = position + laneID;
+                        u32 owner = 0;
+                        #pragma unroll
+                        for (u32 step = WARP_SIZE >> 1; step > 0; step >>= 1)
+                        {
+                            if (warp.shfl(scan, owner + step - 1) <= index) owner += step;
+                        }
+                        u32 ownerStart = warp.shfl(start, owner);
+                        u32 ownerFirst = warp.shfl(scan - count, owner);
+                        if (index < total)
+                        {
+                            __stcg(frontier + base + index, ownerStart + index - ownerFirst);
+                        }
+                    }
+                }
+                else if (total > 0)
+                {
+                    if (pushCount + total > PUSH_CAPACITY)
+                    {
+                        flushPushBuffer();
+                    }
+                    for (u32 k = 0; k < count; ++k)
+                    {
+                        pushBuffer[pushCount + scan - count + k] = start + k;
+                    }
+                    pushCount += total;
+                }
+            }
+            if (pushCount > 0)
+            {
+                flushPushBuffer();
             }
             grid.sync();
             currQueueSize = loadL1normalL2stream(frontierNextSize);
+            const u32 noBigPushes = min(__ldcg(bigPushCount), BIG_PUSH_CAPACITY);
+            for (u32 b = 0; b < noBigPushes; ++b)
+            {
+                u32x4 big = __ldcg(bigPushes + b);
+                for (u32 k = threadID; k < big.z; k += noThreads)
+                {
+                    __stcg(frontier + big.x + k, big.y + k);
+                }
+            }
+            #ifdef PROFILING
+            noReal = reduce(warp, noReal, plus<unsigned>());
+            if (laneID == 0) atomicAdd(performance->numRealFrontiers + performance->noLevels, noReal);
+            #endif
             grid.sync();
             ++level;
         }
+
+        const unsigned noSinkEdges = *noSinkEdgesPtr;
+        for (unsigned i = threadID; i < noSinkEdges; i += noThreads)
+        {
+            unsigned distance = __ldcg(distances + sinkSources[i]);
+            if (distance != UNSIGNED_MAX)
+            {
+                u32x2 edge = sinkEdges[i];
+                atomicMin(distances + edge.x, distance + edge.y);
+            }
+        }
+        #ifdef PROFILING
+        grid.sync();
+        if (threadID == 0)
+        {
+            performance->levelTime[performance->noLevels] = getTime();
+        }
+        #endif
     }
 
     __global__ void psteppingV2FinalPrefetch(   const unsigned* const __restrict__ nPtr,

@@ -11,3 +11,5 @@ q/
 *.out
 *.err
 *.txt
+DeltaStepping.cuh
+DeltaSteppingKernels.cuh
