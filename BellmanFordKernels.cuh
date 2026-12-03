@@ -1286,9 +1286,11 @@ namespace BellmanFordKernels
             unsigned relaxedCount = 0;
             unsigned noReal = 0;
             #endif
-            hubDistance = (hub.vertex != UNSIGNED_MAX) ? __ldcg(distances + hub.vertex) : UNSIGNED_MAX;
+            
             for (unsigned base = warpID * WARP_SIZE; base < currQueueSize; base += noWarps * WARP_SIZE)
             {
+                hubDistance = (hub.vertex != UNSIGNED_MAX) ? __ldcg(distances + hub.vertex) : UNSIGNED_MAX;
+
                 unsigned i = base + laneID < currQueueSize ? base + laneID : UNSIGNED_MAX;
 
                 unsigned virtualID;
@@ -1411,10 +1413,9 @@ namespace BellmanFordKernels
             }
             #endif
 
+            hubDistance = (hub.vertex != UNSIGNED_MAX) ? __ldcg(distances + hub.vertex) : UNSIGNED_MAX;
             for (u32 base = warpID * WARP_SIZE; base < noWords; base += noWarps * WARP_SIZE)
-            {
-                hubDistance = (hub.vertex != UNSIGNED_MAX) ? __ldcg(distances + hub.vertex) : UNSIGNED_MAX;
-                
+            {   
                 u32 word = (base + laneID < noWords) ? __ldcg(dirtyVertices + base + laneID) : 0;
                 u32 newWord;
                 u32 nonzero = warp.ballot(word != 0);

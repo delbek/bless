@@ -1826,7 +1826,7 @@ std::vector<ShortestPathResult> BellmanFord::bellmanFordIntFilteredLazyVirtualFu
     {
         std::vector<u32x2> nonzeros(nnz);
         #pragma omp parallel for num_threads(omp_get_max_threads()) schedule(static, 2048)
-        for (unsigned i = 0; i < nnz; ++i)
+        for (u64 i = 0; i < nnz; ++i)
         {
             u64 bound = bounds.empty() ? hub.noBound : bounds[i];
             u64 packed = (bound << hub.boundShift) | (static_cast<u64>(edges[i].y) << hub.vertexBits) | edges[i].x;
@@ -2035,7 +2035,7 @@ std::vector<ShortestPathResult> BellmanFord::bellmanFordIntFilteredLazyVirtualFu
         std::vector<u32> bounds(nnz);
         bool overflow = false;
         #pragma omp parallel for num_threads(omp_get_max_threads()) schedule(static, 4096) reduction(|| : overflow)
-        for (unsigned i = 0; i < nnz; ++i)
+        for (u64 i = 0; i < nnz; ++i)
         {
             unsigned hubDistance = hubDistances[edges[i].x];
             if (hubDistance != UNSIGNED_MAX && hubDistance > hub.noBound)
