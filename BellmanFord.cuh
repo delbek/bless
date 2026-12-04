@@ -1786,13 +1786,13 @@ std::vector<ShortestPathResult> BellmanFord::bellmanFordIntFilteredLazyVirtualFu
     unsigned* d_Frontier;
     unsigned* d_FrontierInitialSize;
     unsigned* d_FrontierNextSize;
-    unsigned* d_DirtyVertices;
+    u64* d_DirtyVertices;
     u32x4* d_BigPushes;
     unsigned* d_BigPushCount;
     i32* d_VirtualMinKeys;
     i32* d_RealMinKeys;
 
-    unsigned noWords = (sinkStart + 31) / 32;
+    unsigned noWords = (sinkStart + 63) / 64;
     gpuErrchk(cudaMalloc(&d_SinkStart, sizeof(unsigned)))
     gpuErrchk(cudaMalloc(&d_NoSinkEdges, sizeof(unsigned)))
     gpuErrchk(cudaMalloc(&d_SinkSources, sizeof(unsigned) * std::max(noSinkEdges, 1u)))
@@ -1806,7 +1806,7 @@ std::vector<ShortestPathResult> BellmanFord::bellmanFordIntFilteredLazyVirtualFu
     gpuErrchk(cudaMalloc(&d_Frontier, sizeof(unsigned) * virtualN))
     gpuErrchk(cudaMalloc(&d_FrontierInitialSize, sizeof(unsigned)))
     gpuErrchk(cudaMalloc(&d_FrontierNextSize, sizeof(unsigned)))
-    gpuErrchk(cudaMalloc(&d_DirtyVertices, sizeof(unsigned) * noWords))
+    gpuErrchk(cudaMalloc(&d_DirtyVertices, sizeof(u64) * noWords))
     gpuErrchk(cudaMalloc(&d_BigPushes, sizeof(u32x4) * BellmanFordKernels::BIG_PUSH_CAPACITY))
     gpuErrchk(cudaMalloc(&d_BigPushCount, sizeof(unsigned)))
     gpuErrchk(cudaMalloc(&d_VirtualMinKeys, sizeof(i32) * virtualN))
@@ -1863,7 +1863,7 @@ std::vector<ShortestPathResult> BellmanFord::bellmanFordIntFilteredLazyVirtualFu
         gpuErrchk(cudaMemcpy(d_Frontier, initialFrontiers.data(), sizeof(unsigned) * initialFrontiers.size(), cudaMemcpyHostToDevice))
         unsigned size = initialFrontiers.size();
         gpuErrchk(cudaMemcpy(d_FrontierInitialSize, &size, sizeof(unsigned), cudaMemcpyHostToDevice))
-        gpuErrchk(cudaMemset(d_DirtyVertices, 0, sizeof(unsigned) * noWords))
+        gpuErrchk(cudaMemset(d_DirtyVertices, 0, sizeof(u64) * noWords))
         gpuErrchk(cudaMemset(d_BigPushCount, 0, sizeof(unsigned)))
 
         void* base = d_Distances;

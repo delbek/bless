@@ -1212,6 +1212,13 @@ namespace BellmanFordKernels
         #endif
     }
 
+    __device__ __forceinline__ u32 fnsll(u64 mask, u32 n)
+    {
+        u32 lo = static_cast<u32>(mask);
+        u32 c = __popc(lo);
+        return (n <= c) ? __fns(lo, 0, n) : __fns(static_cast<u32>(mask >> 32), 0, n - c) + 32;
+    }
+
     __global__ void psteppingV2Final(   const unsigned* const __restrict__ sinkStartPtr,
                                         const unsigned* const __restrict__ noSinkEdgesPtr,
                                         const unsigned* const __restrict__ virtualRowPtrs,
@@ -1225,7 +1232,7 @@ namespace BellmanFordKernels
                                         unsigned* const __restrict__ frontier,
                                         unsigned* const __restrict__ frontierInitialSize,
                                         unsigned* const __restrict__ frontierNextSize,
-                                        unsigned* const __restrict__ dirtyVertices,
+                                        u64* const __restrict__ dirtyVertices,
                                         u32x4* const __restrict__ bigPushes,
                                         unsigned* const __restrict__ bigPushCount,
                                         const HubParameters hub,
@@ -1270,7 +1277,7 @@ namespace BellmanFordKernels
         };
 
         unsigned sinkStart = *sinkStartPtr;
-        unsigned noWords = (sinkStart + 31) / 32;
+        unsigned noWords = (sinkStart + 63) / 64;
 
         unsigned currQueueSize = loadL1normalL2stream(frontierInitialSize);
         unsigned level = 0;
@@ -1374,7 +1381,7 @@ namespace BellmanFordKernels
                         u32x2 update = survivorBuffer[laneID];
                         if (update.y < __ldcg(distances + update.x))
                         {
-                            atomicOr(dirtyVertices + (update.x / 32), (1u << (update.x & 31)));
+                            atomicOr(dirtyVertices + (update.x >> 6), (1ull << (update.x & 63)));
                             atomicMin(distances + update.x, update.y);
                         }
                         if (WARP_SIZE + laneID < survivorCount) survivorBuffer[laneID] = survivorBuffer[WARP_SIZE + laneID];
@@ -1389,7 +1396,7 @@ namespace BellmanFordKernels
                 u32x2 update = survivorBuffer[laneID];
                 if (update.y < __ldcg(distances + update.x))
                 {
-                    atomicOr(dirtyVertices + (update.x / 32), (1u << (update.x & 31)));
+                    atomicOr(dirtyVertices + (update.x >> 6), (1ull << (update.x & 63)));
                     atomicMin(distances + update.x, update.y);
                 }
             }
@@ -1414,30 +1421,35 @@ namespace BellmanFordKernels
             #endif
 
             hubDistance = (hub.vertex != UNSIGNED_MAX) ? __ldcg(distances + hub.vertex) : UNSIGNED_MAX;
-            for (u32 base = warpID * WARP_SIZE; base < noWords; base += noWarps * WARP_SIZE)
+            for (u32 base = warpID; base < noWords; base += noWarps * WARP_SIZE)
             {   
-                u32 word = (base + laneID < noWords) ? __ldcg(dirtyVertices + base + laneID) : 0;
-                u32 newWord;
+                u32 myBase = base + laneID * noWarps;
+                u64 word = (myBase < noWords) ? __ldcg(dirtyVertices + myBase) : 0;
+                u64 newWord;
                 u32 nonzero = warp.ballot(word != 0);
                 while (nonzero)
                 {
+                    u64 keep = 0;
                     u32 owner = __ffs(nonzero) - 1;
                     nonzero &= nonzero - 1;
-                    u32 ownerBits = warp.shfl(word, owner);
-                    u32 i = (base + owner) * WARP_SIZE + laneID;
-                    bool keep = false;
-                    if ((ownerBits >> laneID) & 1)
+                    u64 ownerBase = warp.shfl(myBase, owner);
+                    u64 ownerWord = warp.shfl(word, owner);
+                    u32 noWork = __popcll(ownerWord);
+                    #pragma unroll 2
+                    for (u32 work = laneID; work < noWork; work += WARP_SIZE)
                     {
+                        u32 setBit = fnsll(ownerWord, work + 1);
+                        u32 i = ownerBase * 64 + setBit;
                         u32 distance = __ldcg(distances + i);
-                        bool skip = loadL1bypassL2stream(realPtrs + i) == loadL1bypassL2stream(realPtrs + i + 1);
-                        if (!skip && hubDistance != UNSIGNED_MAX)
+                        bool keepIt = true;
+                        if (hubDistance != UNSIGNED_MAX)
                         {
                             i32 minKey = hub.realMinKeys[i];
-                            skip = (minKey != NO_CUT && minKey > static_cast<i64>(hubDistance) - distance);
+                            keepIt = (minKey == NO_CUT || minKey <= static_cast<i64>(hubDistance) - distance);
                         }
-                        if (!skip)
+                        if (keepIt)
                         {
-                            keep = true;
+                            keep |= (1ull << setBit);
                             auto coalesced = coalesced_threads();
                             unsigned hashed = hash(i, level);
                             unsigned slotid = (((reduce(coalesced, hashed, bit_xor<unsigned>()) + coalesced.thread_rank())) & (MAX_QUEUE_SIZE - 1));
@@ -1448,10 +1460,10 @@ namespace BellmanFordKernels
                             }
                         }
                     }
-                    u32 keepMask = warp.ballot(keep);
-                    if (laneID == owner) newWord = keepMask;
+                    keep = reduce(warp, keep, bit_or<u64>()); 
+                    if (laneID == owner) newWord = keep;
                 }
-                if (word != 0) dirtyVertices[base + laneID] = newWord;
+                if (word != 0) dirtyVertices[myBase] = newWord;
             }
 
             grid.sync();
@@ -1464,7 +1476,7 @@ namespace BellmanFordKernels
                 if (slot.y != UNSIGNED_MAX)
                 {
                     topkQueue[i] = {UNSIGNED_MAX, UNSIGNED_MAX};
-                    atomicAnd(dirtyVertices + (slot.y / 32), ~(1u << (slot.y & 31)));
+                    atomicAnd(dirtyVertices + (slot.y >> 6), ~(1ull << (slot.y & 63)));
 
                     start = loadL1bypassL2stream(realPtrs + slot.y);
                     u32 end = loadL1bypassL2stream(realPtrs + slot.y + 1);
