@@ -1422,7 +1422,7 @@ namespace BellmanFordKernels
 
             hubDistance = (hub.vertex != UNSIGNED_MAX) ? __ldcg(distances + hub.vertex) : UNSIGNED_MAX;
             for (u32 base = warpID; base < noWords; base += noWarps * WARP_SIZE)
-            {   
+            {
                 u32 myBase = base + laneID * noWarps;
                 u64 word = (myBase < noWords) ? __ldcg(dirtyVertices + myBase) : 0;
                 u64 newWord;
@@ -1566,7 +1566,7 @@ namespace BellmanFordKernels
             }
             grid.sync();
             currQueueSize = loadL1normalL2stream(frontierNextSize);
-            const u32 noBigPushes = min(__ldcg(bigPushCount), BIG_PUSH_CAPACITY);
+            const u32 noBigPushes = __ldcg(bigPushCount);
             for (u32 b = 0; b < noBigPushes; ++b)
             {
                 u32x4 big = __ldcg(bigPushes + b);
