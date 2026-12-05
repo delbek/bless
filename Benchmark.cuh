@@ -81,16 +81,11 @@ void Benchmark::main(const Config& config)
     std::vector<SuiteSparseDownloader::MatrixInfo> matrices = downloader.getMatrices(filter);
     downloader.downloadMatrices(config.directory, matrices);
 
-    double avg = 0;
-    unsigned count = 0;
-
     std::cout << "************************************************************************************************************************" << std::endl;
     for (const auto& matrix: matrices)
     {
         std::cout << "Graph valid: " << matrix.isValid << std::endl;
         if (!matrix.isValid) continue;
-
-        ++count;
 
         std::cout
             << "id: "               << matrix.id               << '\n'
@@ -113,11 +108,8 @@ void Benchmark::main(const Config& config)
         Matrix currentMatrix(matrix.installationPath, config.directory + matrix.name + ".txt", matrix.numericSymmetry, matrix.isBinary);
         double time = run(currentMatrix, config);
         std::cout << "Time: " << time << " ms." << std::endl;
-        avg += time;
         std::cout << "************************************************************************************************************************" << std::endl;
     }
-    std::cout << "Average: " << avg / count << std::endl;
-    std::cout << "************************************************************************************************************************" << std::endl;
 }
 
 void Benchmark::test(const Config& config)
@@ -150,12 +142,17 @@ void Benchmark::test(const Config& config)
         matrices.emplace_back(matrix);
     }
 
+    double avg = 0;
+    unsigned count = 0;
+
     std::cout << "************************************************************************************************************************" << std::endl;
     for (unsigned i = 0; i < matrices.size(); ++i)
     {
         const auto& matrix = matrices[i];
         std::cout << "Graph valid: " << matrix.isValid << std::endl;
         if (!matrix.isValid) continue;
+
+        ++count;
 
         std::cout
             << "id: "               << matrix.id               << '\n'
@@ -178,8 +175,11 @@ void Benchmark::test(const Config& config)
         Matrix currentMatrix(matrix.installationPath, config.directory + matrix.name + ".txt", matrix.numericSymmetry, matrix.isBinary);
         double time = run(currentMatrix, config);
         std::cout << "Time: " << time << " ms." << std::endl;
+        avg += time;
         std::cout << "************************************************************************************************************************" << std::endl;
     }
+    std::cout << "Average: " << avg / count << std::endl;
+    std::cout << "************************************************************************************************************************" << std::endl;
 }
 
 double Benchmark::run(const Matrix& matrix, const Config& config)
