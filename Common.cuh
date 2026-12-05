@@ -20,6 +20,7 @@ using namespace cooperative_groups;
 #define UNSIGNED_MAX 4294967295
 #define UNSIGNED_LONG_MAX 18446744073709551615
 //#define PROFILING
+#define HEAVY_PREPROCESSING
 constexpr unsigned PREFETCH_RANGE = 8;
 constexpr unsigned PERSISTENT_CACHE_SIZE = 28; // in mb
 constexpr unsigned MAX_QUEUE_SIZE = 1048576;

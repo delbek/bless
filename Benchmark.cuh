@@ -6,7 +6,6 @@
 #include "Common.cuh"
 #include "CSR.cuh"
 #include "SuiteSparseMatrixDownloader.hpp"
-//#include "DeltaStepping.cuh"
 #include "BellmanFord.cuh"
 
 struct Config
@@ -82,11 +81,16 @@ void Benchmark::main(const Config& config)
     std::vector<SuiteSparseDownloader::MatrixInfo> matrices = downloader.getMatrices(filter);
     downloader.downloadMatrices(config.directory, matrices);
 
+    double avg = 0;
+    unsigned count = 0;
+
     std::cout << "************************************************************************************************************************" << std::endl;
     for (const auto& matrix: matrices)
     {
         std::cout << "Graph valid: " << matrix.isValid << std::endl;
         if (!matrix.isValid) continue;
+
+        ++count;
 
         std::cout
             << "id: "               << matrix.id               << '\n'
@@ -109,8 +113,11 @@ void Benchmark::main(const Config& config)
         Matrix currentMatrix(matrix.installationPath, config.directory + matrix.name + ".txt", matrix.numericSymmetry, matrix.isBinary);
         double time = run(currentMatrix, config);
         std::cout << "Time: " << time << " ms." << std::endl;
+        avg += time;
         std::cout << "************************************************************************************************************************" << std::endl;
     }
+    std::cout << "Average: " << avg / count << std::endl;
+    std::cout << "************************************************************************************************************************" << std::endl;
 }
 
 void Benchmark::test(const Config& config)
@@ -217,12 +224,10 @@ double Benchmark::run(const Matrix& matrix, const Config& config)
     csr->createVirtualGraph(32);
 
     BellmanFord bf(csr);
-    //DeltaStepping ds(csr);
  
     std::cout << "------------------------------------------" << std::endl;
 
     auto results = bf.bellmanFordIntFilteredLazyVirtualFullCoherentPSteppingV2PersistingMultiSource(sources);
-    //auto results = ds.nearFar(sources);
 
     std::cout << "------------------------------------------" << std::endl;
 
