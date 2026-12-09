@@ -1744,8 +1744,7 @@ std::vector<ShortestPathResult> BellmanFord::bellmanFordIntFilteredLazyVirtualFu
     //
 
     BellmanFordKernels::HubParameters hub;
-    hub.vertex = UNSIGNED_MAX;
-    hub.seed = UNSIGNED_MAX;
+    hub.hubDistance = UNSIGNED_MAX;
     hub.vertexBits = std::bit_width(n - 1);
     u32 weightBits = std::bit_width(maxWeight);
     hub.boundShift = hub.vertexBits + weightBits;
@@ -1789,8 +1788,6 @@ std::vector<ShortestPathResult> BellmanFord::bellmanFordIntFilteredLazyVirtualFu
                                                 0))
 
     std::cout << "Grid Size: " << gridSize << " - Block Size: " << blockSize << std::endl;
-    unsigned* d_SinkStart;
-    unsigned* d_NoSinkEdges;
     unsigned* d_SinkSources;
     u32x2* d_SinkEdges;
     u32x4* d_VirtualMeta;
@@ -1808,16 +1805,16 @@ std::vector<ShortestPathResult> BellmanFord::bellmanFordIntFilteredLazyVirtualFu
     i32* d_RealMinKeys;
     u32* d_ActiveCount;
     u32* d_FrontierCount;
+    u32* d_ForwardLandmarks;
+    u32* d_BackwardLandmarks;
 
-    gpuErrchk(cudaMalloc(&d_SinkStart, sizeof(unsigned)))
-    gpuErrchk(cudaMalloc(&d_NoSinkEdges, sizeof(unsigned)))
-    gpuErrchk(cudaMalloc(&d_SinkSources, sizeof(unsigned) * std::max(noSinkEdges, 1u)))
-    gpuErrchk(cudaMalloc(&d_SinkEdges, sizeof(u32x2) * std::max(noSinkEdges, 1u)))
+    gpuErrchk(cudaMalloc(&d_SinkSources, sizeof(unsigned) * noSinkEdges))
+    gpuErrchk(cudaMalloc(&d_SinkEdges, sizeof(u32x2) * noSinkEdges))
     gpuErrchk(cudaMalloc(&d_VirtualMeta, sizeof(u32x4) * virtualN))
     gpuErrchk(cudaMalloc(&d_Nonzeros, sizeof(u32x2) * nnz))
     gpuErrchk(cudaMalloc(&d_RealPtrs, sizeof(unsigned) * (n + 1)))
     gpuErrchk(cudaMalloc(&d_TopkQueue, sizeof(u32x2) * BellmanFordKernels::TOPK_MAX_QUEUE_SIZE))
-    gpuErrchk(cudaMemset(d_TopkQueue, 0xFF, sizeof(u32x2) * BellmanFordKernels::TOPK_MAX_QUEUE_SIZE)) // once: every solve leaves the queue empty
+    gpuErrchk(cudaMemset(d_TopkQueue, 0xFF, sizeof(u32x2) * BellmanFordKernels::TOPK_MAX_QUEUE_SIZE))
     gpuErrchk(cudaMalloc(&d_Frontier, sizeof(unsigned) * virtualN))
     gpuErrchk(cudaMalloc(&d_FrontierInitialSize, sizeof(unsigned)))
     gpuErrchk(cudaMalloc(&d_FrontierNextSize, sizeof(unsigned)))
@@ -1836,8 +1833,6 @@ std::vector<ShortestPathResult> BellmanFord::bellmanFordIntFilteredLazyVirtualFu
     hub.virtualMinKeys = d_VirtualMinKeys;
     hub.realMinKeys = d_RealMinKeys;
 
-    gpuErrchk(cudaMemcpy(d_SinkStart, &sinkStart, sizeof(unsigned), cudaMemcpyHostToDevice))
-    gpuErrchk(cudaMemcpy(d_NoSinkEdges, &noSinkEdges, sizeof(unsigned), cudaMemcpyHostToDevice))
     gpuErrchk(cudaMemcpy(d_SinkSources, sinkSources.data(), sizeof(unsigned) * noSinkEdges, cudaMemcpyHostToDevice))
     gpuErrchk(cudaMemcpy(d_SinkEdges, sinkEdges.data(), sizeof(u32x2) * noSinkEdges, cudaMemcpyHostToDevice))
     gpuErrchk(cudaMemcpy(d_VirtualMeta, virtualMeta.data(), sizeof(u32x4) * virtualN, cudaMemcpyHostToDevice))
@@ -1862,16 +1857,64 @@ std::vector<ShortestPathResult> BellmanFord::bellmanFordIntFilteredLazyVirtualFu
     std::vector<i32> realMinKeys(n, BellmanFordKernels::NO_CUT);
     gpuErrchk(cudaMemcpy(d_RealMinKeys, realMinKeys.data(), sizeof(i32) * n, cudaMemcpyHostToDevice))
 
+    auto allToHub = [&n, &nnz, &rowPtrs, &edges, &prop](unsigned hubVertex, std::vector<u32>& res)
+    {
+        // d(v, hub) for all v
+        unsigned* d_RowPtrs;
+        u32x2* d_Edges;
+        unsigned* d_R;
+        unsigned* d_Changed;
+        gpuErrchk(cudaMalloc(&d_RowPtrs, sizeof(unsigned) * (n + 1)))
+        gpuErrchk(cudaMalloc(&d_Edges, sizeof(u32x2) * nnz))
+        gpuErrchk(cudaMalloc(&d_R, sizeof(unsigned) * n))
+        gpuErrchk(cudaMalloc(&d_Changed, sizeof(unsigned) * 3))
+        gpuErrchk(cudaMemcpy(d_RowPtrs, rowPtrs.data(), sizeof(unsigned) * (n + 1), cudaMemcpyHostToDevice))
+        gpuErrchk(cudaMemcpy(d_Edges, edges.data(), sizeof(u32x2) * nnz, cudaMemcpyHostToDevice))
+        gpuErrchk(cudaMemset(d_R, 0xFF, sizeof(unsigned) * n))
+        gpuErrchk(cudaMemset(d_R + hubVertex, 0, sizeof(unsigned)))
+        gpuErrchk(cudaMemset(d_Changed, 0, sizeof(unsigned) * 3))
+
+        int toHubBlockSize = 256;
+        int toHubBlocksPerSM = 0;
+        gpuErrchk(cudaOccupancyMaxActiveBlocksPerMultiprocessor(&toHubBlocksPerSM, BellmanFordKernels::allToHub, toHubBlockSize, 0))
+        int toHubGridSize = toHubBlocksPerSM * prop.multiProcessorCount;
+        void* toHubArgs[] = {(void*)&n, &d_RowPtrs, &d_Edges, &d_R, &d_Changed};
+        gpuErrchk(cudaLaunchCooperativeKernel(reinterpret_cast<void*>(BellmanFordKernels::allToHub), toHubGridSize, toHubBlockSize, toHubArgs, 0, 0))
+        gpuErrchk(cudaPeekAtLastError())
+        gpuErrchk(cudaDeviceSynchronize())
+
+        gpuErrchk(cudaMemcpy(res.data(), d_R, sizeof(unsigned) * n, cudaMemcpyDeviceToHost))
+        gpuErrchk(cudaFree(d_RowPtrs))
+        gpuErrchk(cudaFree(d_Edges))
+        gpuErrchk(cudaFree(d_R))
+        gpuErrchk(cudaFree(d_Changed))
+    };
+
+    int landmarkBlockSize = 256;
+    int landmarkBlocksPerSM = 0;
+    gpuErrchk(cudaOccupancyMaxActiveBlocksPerMultiprocessor(&landmarkBlocksPerSM, BellmanFordKernels::setLandmarkDistances, landmarkBlockSize, 0))
+    int landmarkGridSize = landmarkBlocksPerSM * prop.multiProcessorCount;
+
+    auto landmarkKernel = [&sinkStart, &n, &d_ForwardLandmarks, &d_BackwardLandmarks, &d_Distances, &landmarkBlockSize, &landmarkGridSize](unsigned source)
+    {
+        void* args[] = {(void*)&sinkStart, (void*)&n, (void*)&source, (void*)&d_ForwardLandmarks, (void*)&d_BackwardLandmarks, (void*)&d_Distances};
+        gpuErrchk(cudaLaunchCooperativeKernel(reinterpret_cast<void*>(BellmanFordKernels::setLandmarkDistances), landmarkGridSize, landmarkBlockSize, args, 0, 0))
+        gpuErrchk(cudaPeekAtLastError())
+        gpuErrchk(cudaDeviceSynchronize())
+    };
+
     std::vector<unsigned> toHub;
+    unsigned* forwardLandmarks = new unsigned[static_cast<u64>(sinkStart) * BellmanFordKernels::LANDMARK_VERTICES]; // row major
+    unsigned* backwardLandmarks = new unsigned[static_cast<u64>(sinkStart) * BellmanFordKernels::LANDMARK_VERTICES]; // col major
+    bool landmarksActive = false;
 
     // launch
-    auto solve = [&](unsigned source, bool report = false) -> double
+    auto solve = [&](unsigned source, bool report = false) -> std::pair<double, double>
     {
-        hub.seed = toHub.empty() ? UNSIGNED_MAX : toHub[source];
+        hub.hubDistance = toHub.empty() ? UNSIGNED_MAX : toHub[source];
 
         gpuErrchk(cudaMemset(d_Distances, 0xFF, sizeof(unsigned) * n))
         gpuErrchk(cudaMemset(d_Distances + source, 0, sizeof(unsigned)))
-
 
         std::vector<unsigned> initialFrontiers;
         for (unsigned vid = realPtrs[source]; vid < realPtrs[source + 1]; ++vid)
@@ -1908,11 +1951,16 @@ std::vector<ShortestPathResult> BellmanFord::bellmanFordIntFilteredLazyVirtualFu
         auto d_Performance = BellmanFordKernels::allocatePerformanceDevice(n);
 
         double start = omp_get_wtime();
+        if (landmarksActive && source < sinkStart)
+        {
+            landmarkKernel(source);
+        }
+        double landmarkTook = omp_get_wtime() - start;
         gpuErrchk(cudaLaunchKernelEx(
             &launchConfig,
             kernelPtr,
-            d_SinkStart,
-            d_NoSinkEdges,
+            noSinkEdges,
+            noWords,
             d_VirtualMeta,
             d_Nonzeros,
             d_SinkSources,
@@ -1973,11 +2021,11 @@ std::vector<ShortestPathResult> BellmanFord::bellmanFordIntFilteredLazyVirtualFu
         BellmanFordKernels::deallocatePerformanceHost(performance);
         // performance results
 
-        return time;
+        return {time, landmarkTook};
     };
 
     // hub setup
-    if (nnz > 0 && boundBits >= BellmanFordKernels::MIN_BOUND_BITS)
+    if (boundBits >= BellmanFordKernels::MIN_BOUND_BITS)
     {
         std::vector<unsigned> samples(BellmanFordKernels::HUB_SAMPLES, 0);
         samples[0] = outHub;
@@ -1993,17 +2041,125 @@ std::vector<ShortestPathResult> BellmanFord::bellmanFordIntFilteredLazyVirtualFu
 
         unsigned noCandidates = std::min(BellmanFordKernels::HUB_CANDIDATES, n);
         std::vector<unsigned> scores(noCandidates, 0);
-        std::vector<unsigned> sampleDistances(noCandidates);
+        std::vector<unsigned> sampleDistances(n);
+        unsigned sampleStride = std::max(1u, sinkStart >> BellmanFordKernels::LANDMARK_SAMPLE_SHIFT);
+        unsigned noLandmarkSamples = (sinkStart + sampleStride - 1) / sampleStride;
+        std::vector<std::vector<unsigned>> trainingSamples; // [t][j] d(t, j * sampleStride)
+        std::vector<std::vector<unsigned>> trainingToCandidate; // [t][h] d(t, h)
         for (unsigned sample: samples)
         {
             solve(sample);
-            gpuErrchk(cudaMemcpy(sampleDistances.data(), d_Distances, sizeof(unsigned) * noCandidates, cudaMemcpyDeviceToHost))
+            gpuErrchk(cudaMemcpy(sampleDistances.data(), d_Distances, sizeof(unsigned) * n, cudaMemcpyDeviceToHost))
             for (unsigned h = 0; h < noCandidates; ++h)
             {
                 scores[h] += std::min(sampleDistances[h], BellmanFordKernels::HUB_SCORE_CAP);
             }
+            // samples reaching more than a quarter of the graph also act as training sources for landmark selection
+            u64 reached = 0;
+            #pragma omp parallel for num_threads(omp_get_max_threads()) schedule(static, 65536) reduction(+ : reached)
+            for (unsigned i = 0; i < n; ++i) reached += (sampleDistances[i] != UNSIGNED_MAX);
+            if (reached * 4 > n)
+            {
+                std::vector<unsigned> truth(noLandmarkSamples);
+                for (unsigned j = 0; j < noLandmarkSamples; ++j) truth[j] = sampleDistances[static_cast<u64>(j) * sampleStride];
+                trainingSamples.emplace_back(std::move(truth));
+                trainingToCandidate.emplace_back(sampleDistances.begin(), sampleDistances.begin() + noCandidates);
+            }
         }
-        unsigned hubVertex = std::min_element(scores.begin(), scores.end()) - scores.begin();
+
+        unsigned noLandmarkCandidates = std::min(BellmanFordKernels::LANDMARK_CANDIDATES, noCandidates);
+        std::vector<unsigned> order(noCandidates);
+        for (unsigned h = 0; h < noCandidates; ++h) order[h] = h;
+        std::partial_sort(order.begin(), order.begin() + noLandmarkCandidates, order.end(), [&](unsigned a, unsigned b) { return scores[a] < scores[b]; });
+        unsigned hubVertex = order[0];
+
+        // greedy landmark selection among the most central candidates: each step adds the candidate that tightens
+        // the bound min_h d(t, h) + d(h, j) the most, summed over the training sources t and the sampled vertices j
+        std::vector<unsigned> landmarkVertices;
+        if (trainingSamples.empty() || noLandmarkCandidates <= BellmanFordKernels::LANDMARK_VERTICES)
+        {
+            for (unsigned c = 0; c < noLandmarkCandidates && c < BellmanFordKernels::LANDMARK_VERTICES; ++c) landmarkVertices.emplace_back(order[c]);
+        }
+        else
+        {
+            unsigned noTraining = trainingSamples.size();
+            std::vector<std::vector<unsigned>> candidateSamples(noLandmarkCandidates, std::vector<unsigned>(noLandmarkSamples)); // [c][j] d(c, j * sampleStride)
+            for (unsigned c = 0; c < noLandmarkCandidates; ++c)
+            {
+                solve(order[c]);
+                gpuErrchk(cudaMemcpy(sampleDistances.data(), d_Distances, sizeof(unsigned) * sinkStart, cudaMemcpyDeviceToHost))
+                for (unsigned j = 0; j < noLandmarkSamples; ++j) candidateSamples[c][j] = sampleDistances[static_cast<u64>(j) * sampleStride];
+            }
+            std::vector<std::vector<unsigned>> coverage(noTraining, std::vector<unsigned>(noLandmarkSamples, UNSIGNED_MAX)); // [t][j] best bound so far
+            std::vector<bool> used(noLandmarkCandidates, false);
+            for (unsigned step = 0; step < BellmanFordKernels::LANDMARK_VERTICES; ++step)
+            {
+                u64 bestScore = ~0ull;
+                unsigned best = 0;
+                for (unsigned c = 0; c < noLandmarkCandidates; ++c)
+                {
+                    if (used[c]) continue;
+                    u64 score = 0;
+                    for (unsigned t = 0; t < noTraining; ++t)
+                    {
+                        u64 toCandidate = trainingToCandidate[t][order[c]];
+                        const unsigned* fromCandidate = candidateSamples[c].data();
+                        const unsigned* truth = trainingSamples[t].data();
+                        const unsigned* bound = coverage[t].data();
+                        #pragma omp parallel for num_threads(omp_get_max_threads()) schedule(static, 65536) reduction(+ : score)
+                        for (unsigned j = 0; j < noLandmarkSamples; ++j)
+                        {
+                            if (truth[j] == UNSIGNED_MAX) continue;
+                            u64 b = bound[j];
+                            if (toCandidate != UNSIGNED_MAX && fromCandidate[j] != UNSIGNED_MAX) b = std::min(b, toCandidate + fromCandidate[j]);
+                            score += std::min<u64>(b - truth[j], truth[j]); // error of the bound, capped so unreachable bounds count as truth
+                        }
+                    }
+                    if (score < bestScore)
+                    {
+                        bestScore = score;
+                        best = c;
+                    }
+                }
+                used[best] = true;
+                landmarkVertices.emplace_back(order[best]);
+                for (unsigned t = 0; t < noTraining; ++t)
+                {
+                    u64 toCandidate = trainingToCandidate[t][order[best]];
+                    if (toCandidate == UNSIGNED_MAX) continue;
+                    for (unsigned j = 0; j < noLandmarkSamples; ++j)
+                    {
+                        if (candidateSamples[best][j] != UNSIGNED_MAX) coverage[t][j] = std::min<u64>(coverage[t][j], std::min<u64>(toCandidate + candidateSamples[best][j], UNSIGNED_MAX));
+                    }
+                }
+            }
+        }
+        for (unsigned found = landmarkVertices.size(); landmarkVertices.size() < BellmanFordKernels::LANDMARK_VERTICES; ) landmarkVertices.emplace_back(landmarkVertices[landmarkVertices.size() % found]);
+        std::cout << "Landmarks:";
+        for (unsigned landmarkVertex: landmarkVertices) std::cout << " " << landmarkVertex;
+        std::cout << std::endl;
+
+        for (unsigned landmarkNo = 0; landmarkNo < BellmanFordKernels::LANDMARK_VERTICES; ++landmarkNo)
+        {
+            unsigned landmarkVertex = landmarkVertices[landmarkNo];
+            solve(landmarkVertex);
+            std::vector<unsigned> forwardDistances(sinkStart);
+            gpuErrchk(cudaMemcpy(forwardDistances.data(), d_Distances, sizeof(unsigned) * sinkStart, cudaMemcpyDeviceToHost))
+            std::vector<unsigned> backwardDistances(n);
+            allToHub(landmarkVertex, backwardDistances);
+            for (unsigned i = 0; i < sinkStart; ++i)
+            {
+                u64 bidx = static_cast<u64>(i) * BellmanFordKernels::LANDMARK_VERTICES + landmarkNo;
+                backwardLandmarks[bidx] = backwardDistances[i];
+                u64 fidx = landmarkNo * static_cast<u64>(sinkStart) + i;
+                forwardLandmarks[fidx] = forwardDistances[i];
+            }
+        }
+        gpuErrchk(cudaMalloc(&d_ForwardLandmarks, sizeof(unsigned) * static_cast<u64>(sinkStart) * BellmanFordKernels::LANDMARK_VERTICES))
+        gpuErrchk(cudaMalloc(&d_BackwardLandmarks, sizeof(unsigned) * static_cast<u64>(sinkStart) * BellmanFordKernels::LANDMARK_VERTICES))
+        gpuErrchk(cudaMemcpy(d_ForwardLandmarks, forwardLandmarks, sizeof(unsigned) * static_cast<u64>(sinkStart) * BellmanFordKernels::LANDMARK_VERTICES, cudaMemcpyHostToDevice))
+        gpuErrchk(cudaMemcpy(d_BackwardLandmarks, backwardLandmarks, sizeof(unsigned) * static_cast<u64>(sinkStart) * BellmanFordKernels::LANDMARK_VERTICES, cudaMemcpyHostToDevice))
+        landmarksActive = true;
 
         std::vector<unsigned> hubDistances(n);
         solve(hubVertex);
@@ -2053,61 +2209,21 @@ std::vector<ShortestPathResult> BellmanFord::bellmanFordIntFilteredLazyVirtualFu
         }
 
         std::vector<u32> bounds(nnz);
-        bool overflow = false;
-        #pragma omp parallel for num_threads(omp_get_max_threads()) schedule(static, 4096) reduction(|| : overflow)
+        #pragma omp parallel for num_threads(omp_get_max_threads()) schedule(static, 4096)
         for (u64 i = 0; i < nnz; ++i)
         {
             unsigned hubDistance = hubDistances[edges[i].x];
-            if (hubDistance != UNSIGNED_MAX && hubDistance > hub.noBound)
-            {
-                overflow = true;
-            }
-            bounds[i] = (hubDistance == UNSIGNED_MAX) ? hub.noBound : hubDistance;
-        }
-        if (overflow)
-        {
-            throw std::runtime_error("You need to quantize bounds to fit inside nonzeros for the given graph.");
+            bounds[i] = (hubDistance == UNSIGNED_MAX || hubDistance > hub.noBound) ? hub.noBound : hubDistance;
         }
 
         uploadNonzeros(bounds);
         gpuErrchk(cudaMemcpy(d_VirtualMinKeys, virtualMinKeys.data(), sizeof(i32) * virtualN, cudaMemcpyHostToDevice))
         gpuErrchk(cudaMemcpy(d_VirtualMeta, virtualMeta.data(), sizeof(u32x4) * virtualN, cudaMemcpyHostToDevice))
         gpuErrchk(cudaMemcpy(d_RealMinKeys, realMinKeys.data(), sizeof(i32) * n, cudaMemcpyHostToDevice))
-        hub.vertex = hubVertex;
         std::cout << "Hub: " << hubVertex << std::endl;
 
-        #ifdef HEAVY_PREPROCESSING
-        // d(v, hub)
-        unsigned* d_HubRowPtrs;
-        u32x2* d_HubEdges;
-        unsigned* d_ToHub;
-        unsigned* d_ToHubChanged;
-        gpuErrchk(cudaMalloc(&d_HubRowPtrs, sizeof(unsigned) * (n + 1)))
-        gpuErrchk(cudaMalloc(&d_HubEdges, sizeof(u32x2) * nnz))
-        gpuErrchk(cudaMalloc(&d_ToHub, sizeof(unsigned) * n))
-        gpuErrchk(cudaMalloc(&d_ToHubChanged, sizeof(unsigned) * 3))
-        gpuErrchk(cudaMemcpy(d_HubRowPtrs, rowPtrs.data(), sizeof(unsigned) * (n + 1), cudaMemcpyHostToDevice))
-        gpuErrchk(cudaMemcpy(d_HubEdges, edges.data(), sizeof(u32x2) * nnz, cudaMemcpyHostToDevice))
-        gpuErrchk(cudaMemset(d_ToHub, 0xFF, sizeof(unsigned) * n))
-        gpuErrchk(cudaMemset(d_ToHub + hubVertex, 0, sizeof(unsigned)))
-        gpuErrchk(cudaMemset(d_ToHubChanged, 0, sizeof(unsigned) * 3))
-
-        int toHubBlockSize = 256;
-        int toHubBlocksPerSM = 0;
-        gpuErrchk(cudaOccupancyMaxActiveBlocksPerMultiprocessor(&toHubBlocksPerSM, BellmanFordKernels::allToHub, toHubBlockSize, 0))
-        int toHubGridSize = toHubBlocksPerSM * prop.multiProcessorCount;
-        void* toHubArgs[] = {&n, &d_HubRowPtrs, &d_HubEdges, &d_ToHub, &d_ToHubChanged};
-        gpuErrchk(cudaLaunchCooperativeKernel(reinterpret_cast<void*>(BellmanFordKernels::allToHub), toHubGridSize, toHubBlockSize, toHubArgs, 0, 0))
-        gpuErrchk(cudaPeekAtLastError())
-        gpuErrchk(cudaDeviceSynchronize())
-
         toHub.resize(n);
-        gpuErrchk(cudaMemcpy(toHub.data(), d_ToHub, sizeof(unsigned) * n, cudaMemcpyDeviceToHost))
-        gpuErrchk(cudaFree(d_HubRowPtrs))
-        gpuErrchk(cudaFree(d_HubEdges))
-        gpuErrchk(cudaFree(d_ToHub))
-        gpuErrchk(cudaFree(d_ToHubChanged))
-        #endif
+        allToHub(hubVertex, toHub);
     }
     // hub setup
 
@@ -2115,7 +2231,9 @@ std::vector<ShortestPathResult> BellmanFord::bellmanFordIntFilteredLazyVirtualFu
     {
         ShortestPathResult result;
         result.distances = new unsigned[n];
-        result.time = solve(source, true);
+        auto res = solve(source, true);
+        result.time = res.first;
+        result.landmarkTook = res.second;
         gpuErrchk(cudaMemcpy(result.distances, d_Distances, sizeof(unsigned) * n, cudaMemcpyDeviceToHost))
         results.emplace_back(result);
     }
@@ -2124,8 +2242,6 @@ std::vector<ShortestPathResult> BellmanFord::bellmanFordIntFilteredLazyVirtualFu
     gpuErrchk(cudaCtxResetPersistingL2Cache());
     gpuErrchk(cudaDeviceSetLimit(cudaLimitPersistingL2CacheSize, 0));
 
-    gpuErrchk(cudaFree(d_SinkStart))
-    gpuErrchk(cudaFree(d_NoSinkEdges))
     gpuErrchk(cudaFree(d_SinkSources))
     gpuErrchk(cudaFree(d_SinkEdges))
     gpuErrchk(cudaFree(d_VirtualMeta))
@@ -2142,6 +2258,11 @@ std::vector<ShortestPathResult> BellmanFord::bellmanFordIntFilteredLazyVirtualFu
     gpuErrchk(cudaFree(d_RealMinKeys))
     gpuErrchk(cudaFree(d_ActiveCount))
     gpuErrchk(cudaFree(d_FrontierCount))
+    gpuErrchk(cudaFree(d_ForwardLandmarks))
+    gpuErrchk(cudaFree(d_BackwardLandmarks))
+
+    delete[] forwardLandmarks;
+    delete[] backwardLandmarks;
 
     return results;
 }

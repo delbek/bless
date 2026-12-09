@@ -20,7 +20,6 @@ using namespace cooperative_groups;
 #define UNSIGNED_MAX 4294967295
 #define UNSIGNED_LONG_MAX 18446744073709551615
 //#define PROFILING
-#define HEAVY_PREPROCESSING
 constexpr unsigned PREFETCH_RANGE = 8;
 constexpr unsigned PERSISTENT_CACHE_SIZE = 28; // in mb
 constexpr unsigned MAX_QUEUE_SIZE = 1048576;
@@ -52,6 +51,12 @@ __device__ __forceinline__ unsigned getSmId()
     asm volatile("mov.u32 %0, %%smid;" : "=r"(smid));
     return smid;
 }
+
+__device__ __forceinline__ unsigned getLaneId() { unsigned r; asm volatile("mov.u32 %0, %%laneid;" : "=r"(r)); return r; }
+__device__ __forceinline__ unsigned getThreadIdx() { unsigned r; asm volatile("mov.u32 %0, %%tid.x;" : "=r"(r)); return r; }
+__device__ __forceinline__ unsigned getBlockIdx() { unsigned r; asm volatile("mov.u32 %0, %%ctaid.x;" : "=r"(r)); return r; }
+__device__ __forceinline__ unsigned getBlockDim() { unsigned r; asm volatile("mov.u32 %0, %%ntid.x;" : "=r"(r)); return r; }
+__device__ __forceinline__ unsigned getGridDim() { unsigned r; asm volatile("mov.u32 %0, %%nctaid.x;" : "=r"(r)); return r; }
 
 __device__ __forceinline__ void prefetchL1(const u32x2* const address)
 {
@@ -165,6 +170,7 @@ __device__ __forceinline__ void swap(T* __restrict__& ptr1, T* __restrict__& ptr
 struct ShortestPathResult
 {
     unsigned* distances;
+    double landmarkTook;
     double time;
 };
 

@@ -36,7 +36,7 @@ public:
 
 	unsigned* outdegreeOrder(bool ascending = true);
 	unsigned* indegreeOrder(bool ascending = true);
-	unsigned* indegreeClassOrder();
+	unsigned* bfsOrder();
 	void sortAdjByWeight(bool ascending = true);
 	void sortAdjById(bool ascending = true);
 	void sortAdjByIndegree(bool ascending = true);
@@ -260,38 +260,15 @@ unsigned* CSR<T>::indegreeOrder(bool ascending)
 }
 
 template <class T>
-unsigned* CSR<T>::indegreeClassOrder()
+unsigned* CSR<T>::bfsOrder()
 {
 	auto indegrees = this->computeIndegrees();
 
-	auto indegreeClass = [](unsigned degree) -> unsigned
-	{
-		unsigned long long x = static_cast<unsigned long long>(degree) + 1;
-		unsigned log = std::bit_width(x) - 1;
-		unsigned mantissa = (log >= 2) ? ((x >> (log - 2)) & 3) : ((x << (2 - log)) & 3);
-		return 4 * log + mantissa;
-	};
-	constexpr unsigned NO_CLASSES = 4 * 34;
-
-	std::vector<unsigned> nonSinkPositions(NO_CLASSES, 0);
-	std::vector<unsigned> sinkPositions(NO_CLASSES, 0);
+	unsigned nonSinkPosition = 0;
+	unsigned sinkPosition = 0;
 	for (unsigned i = 0; i < m_N; ++i)
 	{
-		bool sink = m_RowPtrs[i + 1] == m_RowPtrs[i];
-		++(sink ? sinkPositions : nonSinkPositions)[indegreeClass(indegrees[i].second)];
-	}
-	unsigned total = 0;
-	for (unsigned c = NO_CLASSES; c-- > 0; )
-	{
-		unsigned count = nonSinkPositions[c];
-		nonSinkPositions[c] = total;
-		total += count;
-	}
-	for (unsigned c = NO_CLASSES; c-- > 0; )
-	{
-		unsigned count = sinkPositions[c];
-		sinkPositions[c] = total;
-		total += count;
+		if (m_RowPtrs[i + 1] != m_RowPtrs[i]) ++sinkPosition;
 	}
 
 	std::vector<unsigned> bfsOrder;
@@ -313,6 +290,7 @@ unsigned* CSR<T>::indegreeClassOrder()
 	for (unsigned head = 0; head < bfsOrder.size(); ++head)
 	{
 		unsigned i = bfsOrder[head];
+		unsigned firstChild = bfsOrder.size();
 		for (unsigned nnz = m_RowPtrs[i]; nnz < m_RowPtrs[i + 1]; ++nnz)
 		{
 			unsigned j = m_Cols[nnz];
@@ -322,6 +300,10 @@ unsigned* CSR<T>::indegreeClassOrder()
 				bfsOrder.emplace_back(j);
 			}
 		}
+		std::sort(bfsOrder.begin() + firstChild, bfsOrder.end(), [&](unsigned a, unsigned b)
+		{
+			return indegrees[a].second != indegrees[b].second ? indegrees[a].second > indegrees[b].second : a < b;
+		});
 	}
 
 	unsigned* inversePermutation = new unsigned[m_N];
@@ -330,7 +312,7 @@ unsigned* CSR<T>::indegreeClassOrder()
 	{
 		if (inversePermutation[i] != UNSIGNED_MAX) return;
 		bool sink = m_RowPtrs[i + 1] == m_RowPtrs[i];
-		inversePermutation[i] = (sink ? sinkPositions : nonSinkPositions)[indegreeClass(indegrees[i].second)]++;
+		inversePermutation[i] = sink ? sinkPosition++ : nonSinkPosition++;
 	};
 	for (unsigned i: bfsOrder)
 	{

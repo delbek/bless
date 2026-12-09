@@ -7,11 +7,9 @@
 namespace BellmanFordKernels
 {
     constexpr u32 SURVIVOR_CAPACITY = 2 * WARP_SIZE;
-    constexpr u32 PUSH_CAPACITY = 4 * WARP_SIZE;
     constexpr u32 OWNER_TABLE_CAPACITY = WARP_SIZE;
-    constexpr u32 SHARED_BYTES_PER_WARP = sizeof(u32x2) * SURVIVOR_CAPACITY + sizeof(u32) * PUSH_CAPACITY + sizeof(u32) * OWNER_TABLE_CAPACITY;
+    constexpr u32 SHARED_BYTES_PER_WARP = sizeof(u32x2) * SURVIVOR_CAPACITY + sizeof(u32) * OWNER_TABLE_CAPACITY;
     constexpr u32 BIG_PUSH_THRESHOLD = 256;
-    constexpr u32 BIG_CHUNK_SIZE = 1024;
     constexpr u32 BIG_PUSH_CAPACITY = 65536;
 
     constexpr unsigned TOPK_MAX_QUEUE_SIZE = 8388608;
@@ -24,19 +22,21 @@ namespace BellmanFordKernels
 
     constexpr i32 NO_CUT = INT_MIN;
     constexpr u32 HUB_CANDIDATES = 4096;
-    constexpr u32 HUB_SAMPLES = 4;
+    constexpr u32 HUB_SAMPLES = 8;
+    constexpr u32 LANDMARK_VERTICES = 8;
+    constexpr u32 LANDMARK_CANDIDATES = 64;
+    constexpr u32 LANDMARK_SAMPLE_SHIFT = 20;
     constexpr u32 HUB_SCORE_CAP = 0x3FFFFFFF;
     constexpr u32 MIN_BOUND_BITS = 4;
 
     struct HubParameters
     {
-        u32 vertex;
         u32 vertexBits;
         u32 vertexMask;
         u32 weightMask;
         u32 boundShift;
         u32 noBound;
-        u32 seed;
+        u32 hubDistance;
         const i32* virtualMinKeys;
         const i32* realMinKeys;
     };
@@ -1265,6 +1265,44 @@ namespace BellmanFordKernels
         }
     }
 
+    __global__ void setLandmarkDistances(   const unsigned sinkStart,
+                                            const unsigned n,
+                                            const unsigned source,
+                                            const unsigned* const forwardDistances,
+                                            const unsigned* const backwardDistances,
+                                            unsigned* distances)
+    {
+        const unsigned threadID = blockIdx.x * blockDim.x + threadIdx.x;
+        const unsigned noThreads = gridDim.x * blockDim.x;
+
+        __shared__ u32 sourceToLandmarks[LANDMARK_VERTICES];
+        for (unsigned k = threadIdx.x; k < LANDMARK_VERTICES; k += blockDim.x)
+        {
+            sourceToLandmarks[k] = backwardDistances[static_cast<u64>(source) * LANDMARK_VERTICES + k];
+        }
+        __syncthreads();
+
+        for (unsigned i = threadID; i < sinkStart; i += noThreads)
+        {
+            unsigned dist = UNSIGNED_MAX;
+            if (i == source) dist = 0;
+            else
+            {
+                for (unsigned k = 0; k < LANDMARK_VERTICES; ++k)
+                {
+                    unsigned sourceToLandmark = sourceToLandmarks[k];
+                    unsigned landmarkToMe = forwardDistances[static_cast<u64>(k) * sinkStart + i];
+                    unsigned newDist = sourceToLandmark != UNSIGNED_MAX && landmarkToMe != UNSIGNED_MAX ? sourceToLandmark + landmarkToMe : UNSIGNED_MAX;
+                    if (newDist < dist)
+                    {
+                        dist = newDist;
+                    }
+                }
+            }
+            distances[i] = dist;
+        }
+    }
+
     __device__ __forceinline__ u32 fnsll(u64 mask, u32 n)
     {
         u32 lo = static_cast<u32>(mask);
@@ -1272,8 +1310,8 @@ namespace BellmanFordKernels
         return (n <= c) ? __fns(lo, 0, n) : __fns(static_cast<u32>(mask >> 32), 0, n - c) + 32;
     }
 
-    __global__ void psteppingV2Final(   const unsigned* const __restrict__ sinkStartPtr,
-                                        const unsigned* const __restrict__ noSinkEdgesPtr,
+    __global__ void psteppingV2Final(   const unsigned noSinkEdges,
+                                        const unsigned noWords,
                                         const u32x4* const __restrict__ virtualMeta,
                                         const u32x2* const __restrict__ nonzeros,
                                         const unsigned* const __restrict__ sinkSources,
@@ -1294,49 +1332,24 @@ namespace BellmanFordKernels
     {
         auto warp = coalesced_threads();
         auto grid = this_grid();
-        const unsigned threadID = blockIdx.x * blockDim.x + threadIdx.x;
-        const unsigned noThreads = gridDim.x * blockDim.x;
 
-        const unsigned noWarps = noThreads / WARP_SIZE;
-        const unsigned warpID = threadID / WARP_SIZE;
-        const unsigned laneID = threadID % WARP_SIZE;
-        const unsigned noWarpsBlock = blockDim.x / WARP_SIZE;
-        const unsigned warpInBlock = threadIdx.x / WARP_SIZE;
+        #define threadID (getBlockIdx() * getBlockDim() + getThreadIdx())
+        #define noThreads (getGridDim() * getBlockDim())
+        #define noWarps (noThreads >> 5)
+        #define warpID (threadID >> 5)
+        #define laneID (getLaneId())
+        #define noWarpsBlock (getBlockDim() >> 5)
+        #define warpInBlock (getThreadIdx() >> 5)
 
         extern __shared__ u32 smem[];
-        u32x2* survivors = reinterpret_cast<u32x2*>(smem);
-        u32* pushes = reinterpret_cast<u32*>(survivors + noWarpsBlock * SURVIVOR_CAPACITY);
-        u32* ownerTable = pushes + noWarpsBlock * PUSH_CAPACITY;
-        u32x2* survivorBuffer = survivors + warpInBlock * SURVIVOR_CAPACITY;
-        u32* pushBuffer = pushes + warpInBlock * PUSH_CAPACITY;
-        u32* table = ownerTable + warpInBlock * OWNER_TABLE_CAPACITY;
+        #define survivors (reinterpret_cast<u32x2*>(smem))
+        #define ownerTable (reinterpret_cast<u32*>(survivors + noWarpsBlock * SURVIVOR_CAPACITY))
+        #define survivorBuffer (survivors + warpInBlock * SURVIVOR_CAPACITY)
+        #define table (ownerTable + warpInBlock * OWNER_TABLE_CAPACITY)
         u32 survivorCount = 0;
-        u32 pushCount = 0;
-        u32 hubDistance;
+        u32 hubDistance = hub.hubDistance;
         
         u32 TOPK_QUEUE_SIZE = TOPK_BASE_QUEUE_SIZE;
-
-        // must be executed by all threads of the warp
-        auto flushPushBuffer = [&]()
-        {
-            warp.sync();
-            u32 base;
-            if (laneID == 0)
-            {
-                base = atomicAdd(frontierNextSize, pushCount);
-            }
-            base = warp.shfl(base, 0);
-            for (u32 i = laneID; i < pushCount; i += WARP_SIZE)
-            {
-                __stcg(frontier + base + i, pushBuffer[i]);
-            }
-            warp.sync();
-            pushCount = 0;
-        };
-        //
-
-        unsigned sinkStart = *sinkStartPtr;
-        unsigned noWords = (sinkStart + 63) / 64;
 
         unsigned currQueueSize = loadL1normalL2stream(frontierInitialSize);
         unsigned level = 0;
@@ -1356,26 +1369,24 @@ namespace BellmanFordKernels
             unsigned noReal = 0;
             #endif
 
-            if (level > 0)
+            if (TOPK_QUEUE_SIZE <= TOPK_BASE_QUEUE_SIZE)
             {
-                if (TOPK_QUEUE_SIZE <= TOPK_BASE_QUEUE_SIZE)
-                {
-                    TOPK_QUEUE_SIZE = TOPK_MIN_QUEUE_SIZE;
-                    while (TOPK_QUEUE_SIZE < TOPK_BASE_QUEUE_SIZE && TOPK_QUEUE_SIZE < ac) TOPK_QUEUE_SIZE <<= 1;
-                    if (TOPK_QUEUE_SIZE == TOPK_BASE_QUEUE_SIZE && ac > ADAPT_RATIO * TOPK_QUEUE_SIZE) TOPK_QUEUE_SIZE <<= 1;
-                }
-                else
-                {
-                    if (ac > ADAPT_RATIO * TOPK_QUEUE_SIZE && 2u * TOPK_QUEUE_SIZE <= TOPK_MAX_QUEUE_SIZE) TOPK_QUEUE_SIZE <<= 1;
-                    else if (ac < (TOPK_QUEUE_SIZE >> 1) && (TOPK_QUEUE_SIZE >> 1) >= TOPK_BASE_QUEUE_SIZE) TOPK_QUEUE_SIZE >>= 1;
-                }
+                TOPK_QUEUE_SIZE = TOPK_MIN_QUEUE_SIZE;
+                while (TOPK_QUEUE_SIZE < TOPK_BASE_QUEUE_SIZE && TOPK_QUEUE_SIZE < ac) TOPK_QUEUE_SIZE <<= 1;
+                if (TOPK_QUEUE_SIZE == TOPK_BASE_QUEUE_SIZE && ac > ADAPT_RATIO * TOPK_QUEUE_SIZE) TOPK_QUEUE_SIZE <<= 1;
+            }
+            else
+            {
+                if (ac > ADAPT_RATIO * TOPK_QUEUE_SIZE && 2u * TOPK_QUEUE_SIZE <= TOPK_MAX_QUEUE_SIZE) TOPK_QUEUE_SIZE <<= 1;
+                else if (ac < (TOPK_QUEUE_SIZE >> 1) && (TOPK_QUEUE_SIZE >> 1) >= TOPK_BASE_QUEUE_SIZE) TOPK_QUEUE_SIZE >>= 1;
             }
             
-            for (unsigned base = warpID * WARP_SIZE; base < currQueueSize; base += noWarps * WARP_SIZE)
+            // Expand
+            const bool spread = currQueueSize < noThreads;
+            for (unsigned base = spread ? warpID : warpID * WARP_SIZE; base < currQueueSize; base += spread ? currQueueSize : noWarps * WARP_SIZE)
             {
-                hubDistance = (hub.vertex != UNSIGNED_MAX) ? min(__ldcg(distances + hub.vertex), hub.seed) : UNSIGNED_MAX;
-
-                unsigned i = base + laneID < currQueueSize ? base + laneID : UNSIGNED_MAX;
+                unsigned j = spread ? base + laneID * noWarps : base + laneID;
+                unsigned i = j < currQueueSize ? j : UNSIGNED_MAX;
 
                 unsigned distance;
                 u32x4 meta;
@@ -1388,7 +1399,7 @@ namespace BellmanFordKernels
                     if (hubDistance != UNSIGNED_MAX)
                     {
                         i32 minKey = static_cast<i32>(meta.w);
-                        if (minKey != NO_CUT && minKey > static_cast<i64>(hubDistance) - distance)
+                        if (minKey != NO_CUT && minKey > static_cast<i32>(hubDistance) - static_cast<i32>(distance))
                         {
                             i = UNSIGNED_MAX;
                         };
@@ -1423,20 +1434,16 @@ namespace BellmanFordKernels
                     unsigned ownerDistance = warp.shfl(distance, owner);
                     bool survived = false;
                     u32 target;
-                    unsigned newDistance;
+                    u32 newDistance;
                     if (idx < total)
                     {
-                        #ifdef PROFILING
-                        ++relaxedCount;
-                        #endif
                         u32x2 nonzero = nonzeros[ownerPtr + idx - ownerStart];
                         u64 packed = (static_cast<u64>(nonzero.y) << 32) | nonzero.x;
                         target = static_cast<u32>(packed) & hub.vertexMask;
                         u32 weight = static_cast<u32>(packed >> hub.vertexBits) & hub.weightMask;
                         u32 bound = static_cast<u32>(packed >> hub.boundShift);
-                        u64 wide = static_cast<u64>(ownerDistance) + weight;
-                        newDistance = static_cast<u32>(wide);
-                        if (wide < UNSIGNED_MAX && (bound == hub.noBound || hubDistance == UNSIGNED_MAX || wide <= static_cast<u64>(hubDistance) + bound))
+                        newDistance = ownerDistance + weight;
+                        if (bound == hub.noBound || hubDistance == UNSIGNED_MAX || newDistance <= hubDistance + bound)
                         {
                             survived = true;
                         }
@@ -1450,6 +1457,9 @@ namespace BellmanFordKernels
                     if (survivorCount >= WARP_SIZE)
                     {
                         warp.sync();
+                        #ifdef PROFILING
+                        ++relaxedCount;
+                        #endif
                         u32x2 update = survivorBuffer[laneID];
                         if (update.y < __ldcg(distances + update.x))
                         {
@@ -1465,6 +1475,9 @@ namespace BellmanFordKernels
             warp.sync();
             if (laneID < survivorCount)
             {
+                #ifdef PROFILING
+                ++relaxedCount;
+                #endif
                 u32x2 update = survivorBuffer[laneID];
                 if (update.y < __ldcg(distances + update.x))
                 {
@@ -1495,7 +1508,7 @@ namespace BellmanFordKernels
             }
             #endif
 
-            hubDistance = (hub.vertex != UNSIGNED_MAX) ? min(__ldcg(distances + hub.vertex), hub.seed) : UNSIGNED_MAX;
+            // Sweep
             ac = 0;
             fc = 0;
             for (u32 base = warpID; base < noWords; base += noWarps * WARP_SIZE)
@@ -1543,7 +1556,7 @@ namespace BellmanFordKernels
                         if (hubDistance != UNSIGNED_MAX)
                         {
                             i32 minKey = hub.realMinKeys[i];
-                            keepIt = (minKey == NO_CUT || minKey <= static_cast<i64>(hubDistance) - distance);
+                            keepIt = (minKey == NO_CUT || minKey <= static_cast<i32>(hubDistance) - static_cast<i32>(distance));
                         }
                         if (keepIt)
                         {
@@ -1575,6 +1588,7 @@ namespace BellmanFordKernels
 
             grid.sync();
 
+            // Drain
             for (unsigned i = threadID; i < TOPK_QUEUE_SIZE; i += noThreads)
             {
                 u32 firstVirtual = 0;
@@ -1590,7 +1604,7 @@ namespace BellmanFordKernels
                     u32 lastVirtual = loadL1bypassL2stream(realPtrs + slot.y + 1);
                     if (hubDistance != UNSIGNED_MAX)
                     {
-                        i64 theta = static_cast<i64>(hubDistance) - slot.x;
+                        i32 theta = static_cast<i32>(hubDistance) - static_cast<i32>(slot.x);
                         u32 high = lastVirtual;
                         while (firstVirtual < high)
                         {
@@ -1612,14 +1626,26 @@ namespace BellmanFordKernels
                     #endif
                     if (count >= BIG_PUSH_THRESHOLD)
                     {
-                        unsigned noChunks = (count + BIG_CHUNK_SIZE - 1) / BIG_CHUNK_SIZE;
-                        u32 chunkBase = atomicAdd(bigPushCount, noChunks);
-                        u32 frontierBase = atomicAdd(frontierNextSize, count);
-                        for (unsigned chunk = 0; chunk < noChunks; ++chunk)
+                        auto coalesced = coalesced_threads();
+
+                        u32 totalBigVirtual = count;
+                            for (u32 stride = 1; stride < coalesced.size(); stride <<= 1)
                         {
-                            unsigned offset = chunk * BIG_CHUNK_SIZE;
-                            bigPushes[chunkBase + chunk] = {frontierBase + offset, firstVirtual + offset, min(BIG_CHUNK_SIZE, count - offset), 0};
+                            u32 from = coalesced.shfl_up(totalBigVirtual, stride);
+                            if (coalesced.thread_rank() >= stride) totalBigVirtual += from;
                         }
+
+                        u32 bigPushBase;
+                        u32 bigFrontierBase;
+                        if (coalesced.thread_rank() == coalesced.size() - 1)
+                        {
+                            bigPushBase = atomicAdd(bigPushCount, coalesced.size());
+                            bigFrontierBase = atomicAdd(frontierNextSize, totalBigVirtual);
+                        }
+                        bigPushBase = coalesced.shfl(bigPushBase, coalesced.size() - 1);
+                        bigFrontierBase = coalesced.shfl(bigFrontierBase, coalesced.size() - 1);
+
+                        bigPushes[bigPushBase + coalesced.thread_rank()] = {bigFrontierBase + totalBigVirtual - count, firstVirtual, count, 0};
                         count = 0;
                     }
                 }
@@ -1633,47 +1659,28 @@ namespace BellmanFordKernels
                 u32 total = warp.shfl(end, WARP_SIZE - 1);
                 u32 start = end - count;
 
-                if (total > PUSH_CAPACITY)
+                u32 base;
+                if (laneID == WARP_SIZE - 1)
                 {
-                    u32 base;
-                    if (laneID == WARP_SIZE - 1)
+                    base = atomicAdd(frontierNextSize, total);
+                }
+                base = warp.shfl(base, WARP_SIZE - 1);
+                for (u32 position = 0; position < total; position += WARP_SIZE)
+                {
+                    u32 index = position + laneID;
+                    u32 owner = 0;
+                    #pragma unroll
+                    for (u32 step = WARP_SIZE >> 1; step > 0; step >>= 1)
                     {
-                        base = atomicAdd(frontierNextSize, total);
+                        if (warp.shfl(end, owner + step - 1) <= index) owner += step;
                     }
-                    base = warp.shfl(base, WARP_SIZE - 1);
-                    for (u32 position = 0; position < total; position += WARP_SIZE)
+                    u32 ownerFirstVirtual = warp.shfl(firstVirtual, owner);
+                    u32 ownerStart = warp.shfl(start, owner);
+                    if (index < total)
                     {
-                        u32 index = position + laneID;
-                        u32 owner = 0;
-                        #pragma unroll
-                        for (u32 step = WARP_SIZE >> 1; step > 0; step >>= 1)
-                        {
-                            if (warp.shfl(end, owner + step - 1) <= index) owner += step;
-                        }
-                        u32 ownerFirstVirtual = warp.shfl(firstVirtual, owner);
-                        u32 ownerStart = warp.shfl(start, owner);
-                        if (index < total)
-                        {
-                            __stcg(frontier + base + index, ownerFirstVirtual + index - ownerStart);
-                        }
+                        __stcg(frontier + base + index, ownerFirstVirtual + index - ownerStart);
                     }
                 }
-                else if (total > 0)
-                {
-                    if (pushCount + total > PUSH_CAPACITY)
-                    {
-                        flushPushBuffer();
-                    }
-                    for (u32 k = 0; k < count; ++k)
-                    {
-                        pushBuffer[pushCount + end - count + k] = firstVirtual + k;
-                    }
-                    pushCount += total;
-                }
-            }
-            if (pushCount > 0)
-            {
-                flushPushBuffer();
             }
             ac = reduce(warp, ac, plus<u32>());
             fc = reduce(warp, fc, plus<u32>());
@@ -1685,10 +1692,11 @@ namespace BellmanFordKernels
             grid.sync();
             currQueueSize = loadL1normalL2stream(frontierNextSize);
             const u32 noBigPushes = __ldcg(bigPushCount);
-            for (u32 b = warpID; b < noBigPushes; b += noWarps)
+            #pragma unroll 8
+            for (u32 b = 0; b < noBigPushes; ++b)
             {
                 u32x4 big = __ldcg(bigPushes + b);
-                for (u32 k = laneID; k < big.z; k += WARP_SIZE)
+                for (u32 k = threadID; k < big.z; k += noThreads)
                 {
                     __stcg(frontier + big.x + k, big.y + k);
                 }
@@ -1705,7 +1713,6 @@ namespace BellmanFordKernels
             ++level;
         }
 
-        const unsigned noSinkEdges = *noSinkEdgesPtr;
         for (unsigned i = threadID; i < noSinkEdges; i += noThreads)
         {
             unsigned distance = __ldcg(distances + sinkSources[i]);
@@ -1723,6 +1730,19 @@ namespace BellmanFordKernels
         }
         #endif
     }
+    #undef threadID
+    #undef noThreads
+    #undef noWarps
+    #undef warpID
+    #undef laneID
+    #undef noWarpsBlock
+    #undef warpInBlock
+    #undef survivors
+    #undef pushes
+    #undef ownerTable
+    #undef survivorBuffer
+    #undef pushBuffer
+    #undef table
 
     __global__ void psteppingV2FinalPrefetch(   const unsigned* const __restrict__ nPtr,
                                                 const unsigned* const __restrict__ virtualRowPtrs,

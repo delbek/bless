@@ -208,7 +208,7 @@ double Benchmark::run(const Matrix& matrix, const Config& config)
     
     //csr->createDirectedWeightedGraph(matrix.filename + "_weighted.mtx", 1, 255);
     
-    unsigned* inversePermutation = csr->indegreeClassOrder();
+    unsigned* inversePermutation = csr->bfsOrder();
     unsigned* permutation = new unsigned[csr->getN()];
     for (unsigned old = 0; old < csr->getN(); ++old)
     {
@@ -249,8 +249,9 @@ double Benchmark::run(const Matrix& matrix, const Config& config)
                 ++noVisited;
             }
         }
+        double landmarkTime = results[s].landmarkTook * 1000;
         double time = results[s].time * 1000;
-        std::cout << "Source: " << permutation[sources[s]] << " - Visited: " << noVisited << " - Took: " << time << " milliseconds." << std::endl;
+        std::cout << "Source: " << permutation[sources[s]] << " - Visited: " << noVisited << " - Landmark Took: " << landmarkTime << " - Total: " << time << " milliseconds." << std::endl;
         delete[] results[s].distances;
         average += time;
     }
