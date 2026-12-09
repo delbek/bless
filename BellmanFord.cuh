@@ -2027,43 +2027,48 @@ std::vector<ShortestPathResult> BellmanFord::bellmanFordIntFilteredLazyVirtualFu
     // hub setup
     if (boundBits >= BellmanFordKernels::MIN_BOUND_BITS)
     {
-        std::vector<unsigned> samples(BellmanFordKernels::HUB_SAMPLES, 0);
+        std::vector<unsigned> samples(BellmanFordKernels::SAMPLES, 0);
         samples[0] = outHub;
-        for (unsigned k = 1; k < BellmanFordKernels::HUB_SAMPLES; ++k)
+        for (unsigned k = 1; k < BellmanFordKernels::SAMPLES; ++k)
         {
-            u32 u;
-            do
-            {
-                u = rand(0, n - 1, 42);
-            } while (rowPtrs[u + 1] == rowPtrs[u]);
+            u32 u = rand(0, sinkStart - 1, 42);
             samples[k] = u;
         }
 
-        unsigned noCandidates = std::min(BellmanFordKernels::HUB_CANDIDATES, n);
+        auto indegrees = csr->computeIndegrees();
+        unsigned noCandidates = std::min(BellmanFordKernels::HUB_CANDIDATES, sinkStart);
+        std::vector<unsigned> candidates(sinkStart);
+        for (unsigned u = 0; u < sinkStart; ++u) candidates[u] = u;
+        std::partial_sort(candidates.begin(), candidates.begin() + noCandidates, candidates.end(), [&](unsigned a, unsigned b)
+        {
+            return indegrees[a].second != indegrees[b].second ? indegrees[a].second > indegrees[b].second : a < b;
+        });
+        candidates.resize(noCandidates);
         std::vector<unsigned> scores(noCandidates, 0);
         std::vector<unsigned> sampleDistances(n);
         unsigned sampleStride = std::max(1u, sinkStart >> BellmanFordKernels::LANDMARK_SAMPLE_SHIFT);
         unsigned noLandmarkSamples = (sinkStart + sampleStride - 1) / sampleStride;
-        std::vector<std::vector<unsigned>> trainingSamples; // [t][j] d(t, j * sampleStride)
-        std::vector<std::vector<unsigned>> trainingToCandidate; // [t][h] d(t, h)
+        std::vector<std::vector<unsigned>> trainingSamples; // [t][j] d(t, j * sampleStride) | SAMPLES x noLandmarkSamples
+        std::vector<std::vector<unsigned>> trainingToCandidate; // [t][h] d(t, candidates[h]) | SAMPLES X HUB_CANDIDATES
         for (unsigned sample: samples)
         {
             solve(sample);
             gpuErrchk(cudaMemcpy(sampleDistances.data(), d_Distances, sizeof(unsigned) * n, cudaMemcpyDeviceToHost))
             for (unsigned h = 0; h < noCandidates; ++h)
             {
-                scores[h] += std::min(sampleDistances[h], BellmanFordKernels::HUB_SCORE_CAP);
+                scores[h] += std::min(sampleDistances[candidates[h]], BellmanFordKernels::HUB_SCORE_CAP);
             }
-            // samples reaching more than a quarter of the graph also act as training sources for landmark selection
             u64 reached = 0;
             #pragma omp parallel for num_threads(omp_get_max_threads()) schedule(static, 65536) reduction(+ : reached)
             for (unsigned i = 0; i < n; ++i) reached += (sampleDistances[i] != UNSIGNED_MAX);
             if (reached * 4 > n)
             {
                 std::vector<unsigned> truth(noLandmarkSamples);
-                for (unsigned j = 0; j < noLandmarkSamples; ++j) truth[j] = sampleDistances[static_cast<u64>(j) * sampleStride];
+                for (unsigned j = 0; j < noLandmarkSamples; ++j) truth[j] = sampleDistances[j * sampleStride];
                 trainingSamples.emplace_back(std::move(truth));
-                trainingToCandidate.emplace_back(sampleDistances.begin(), sampleDistances.begin() + noCandidates);
+                std::vector<unsigned> toCandidates(noCandidates);
+                for (unsigned h = 0; h < noCandidates; ++h) toCandidates[h] = sampleDistances[candidates[h]];
+                trainingToCandidate.emplace_back(std::move(toCandidates));
             }
         }
 
@@ -2071,26 +2076,25 @@ std::vector<ShortestPathResult> BellmanFord::bellmanFordIntFilteredLazyVirtualFu
         std::vector<unsigned> order(noCandidates);
         for (unsigned h = 0; h < noCandidates; ++h) order[h] = h;
         std::partial_sort(order.begin(), order.begin() + noLandmarkCandidates, order.end(), [&](unsigned a, unsigned b) { return scores[a] < scores[b]; });
-        unsigned hubVertex = order[0];
 
         // greedy landmark selection among the most central candidates: each step adds the candidate that tightens
         // the bound min_h d(t, h) + d(h, j) the most, summed over the training sources t and the sampled vertices j
         std::vector<unsigned> landmarkVertices;
         if (trainingSamples.empty() || noLandmarkCandidates <= BellmanFordKernels::LANDMARK_VERTICES)
         {
-            for (unsigned c = 0; c < noLandmarkCandidates && c < BellmanFordKernels::LANDMARK_VERTICES; ++c) landmarkVertices.emplace_back(order[c]);
+            for (unsigned c = 0; c < noLandmarkCandidates; ++c) landmarkVertices.emplace_back(candidates[order[c]]);
         }
         else
         {
             unsigned noTraining = trainingSamples.size();
-            std::vector<std::vector<unsigned>> candidateSamples(noLandmarkCandidates, std::vector<unsigned>(noLandmarkSamples)); // [c][j] d(c, j * sampleStride)
+            std::vector<std::vector<unsigned>> candidateSamples(noLandmarkCandidates, std::vector<unsigned>(noLandmarkSamples)); // [c][j] d(c, j * sampleStride) | LANDMARK_VERTICES x noLandmarkSamples
             for (unsigned c = 0; c < noLandmarkCandidates; ++c)
             {
-                solve(order[c]);
+                solve(candidates[order[c]]);
                 gpuErrchk(cudaMemcpy(sampleDistances.data(), d_Distances, sizeof(unsigned) * sinkStart, cudaMemcpyDeviceToHost))
-                for (unsigned j = 0; j < noLandmarkSamples; ++j) candidateSamples[c][j] = sampleDistances[static_cast<u64>(j) * sampleStride];
+                for (unsigned j = 0; j < noLandmarkSamples; ++j) candidateSamples[c][j] = sampleDistances[j * sampleStride];
             }
-            std::vector<std::vector<unsigned>> coverage(noTraining, std::vector<unsigned>(noLandmarkSamples, UNSIGNED_MAX)); // [t][j] best bound so far
+            std::vector<std::vector<unsigned>> coverage(noTraining, std::vector<unsigned>(noLandmarkSamples, UNSIGNED_MAX)); // [t][j] best bound so far | SAMPLES x noLandmarkSamples
             std::vector<bool> used(noLandmarkCandidates, false);
             for (unsigned step = 0; step < BellmanFordKernels::LANDMARK_VERTICES; ++step)
             {
@@ -2112,7 +2116,7 @@ std::vector<ShortestPathResult> BellmanFord::bellmanFordIntFilteredLazyVirtualFu
                             if (truth[j] == UNSIGNED_MAX) continue;
                             u64 b = bound[j];
                             if (toCandidate != UNSIGNED_MAX && fromCandidate[j] != UNSIGNED_MAX) b = std::min(b, toCandidate + fromCandidate[j]);
-                            score += std::min<u64>(b - truth[j], truth[j]); // error of the bound, capped so unreachable bounds count as truth
+                            score += std::min<u64>(b - truth[j], truth[j]);
                         }
                     }
                     if (score < bestScore)
@@ -2122,7 +2126,7 @@ std::vector<ShortestPathResult> BellmanFord::bellmanFordIntFilteredLazyVirtualFu
                     }
                 }
                 used[best] = true;
-                landmarkVertices.emplace_back(order[best]);
+                landmarkVertices.emplace_back(candidates[order[best]]);
                 for (unsigned t = 0; t < noTraining; ++t)
                 {
                     u64 toCandidate = trainingToCandidate[t][order[best]];
@@ -2135,10 +2139,14 @@ std::vector<ShortestPathResult> BellmanFord::bellmanFordIntFilteredLazyVirtualFu
             }
         }
         for (unsigned found = landmarkVertices.size(); landmarkVertices.size() < BellmanFordKernels::LANDMARK_VERTICES; ) landmarkVertices.emplace_back(landmarkVertices[landmarkVertices.size() % found]);
+        
+        unsigned hubVertex = landmarkVertices[0];
         std::cout << "Landmarks:";
         for (unsigned landmarkVertex: landmarkVertices) std::cout << " " << landmarkVertex;
         std::cout << std::endl;
 
+        std::vector<unsigned> hubDistances(n);
+        std::vector<unsigned> hubBackwardDistances;
         for (unsigned landmarkNo = 0; landmarkNo < BellmanFordKernels::LANDMARK_VERTICES; ++landmarkNo)
         {
             unsigned landmarkVertex = landmarkVertices[landmarkNo];
@@ -2147,6 +2155,11 @@ std::vector<ShortestPathResult> BellmanFord::bellmanFordIntFilteredLazyVirtualFu
             gpuErrchk(cudaMemcpy(forwardDistances.data(), d_Distances, sizeof(unsigned) * sinkStart, cudaMemcpyDeviceToHost))
             std::vector<unsigned> backwardDistances(n);
             allToHub(landmarkVertex, backwardDistances);
+            if (landmarkNo == 0)
+            {
+                gpuErrchk(cudaMemcpy(hubDistances.data(), d_Distances, sizeof(unsigned) * n, cudaMemcpyDeviceToHost))
+                hubBackwardDistances = backwardDistances;
+            }
             for (unsigned i = 0; i < sinkStart; ++i)
             {
                 u64 bidx = static_cast<u64>(i) * BellmanFordKernels::LANDMARK_VERTICES + landmarkNo;
@@ -2160,10 +2173,6 @@ std::vector<ShortestPathResult> BellmanFord::bellmanFordIntFilteredLazyVirtualFu
         gpuErrchk(cudaMemcpy(d_ForwardLandmarks, forwardLandmarks, sizeof(unsigned) * static_cast<u64>(sinkStart) * BellmanFordKernels::LANDMARK_VERTICES, cudaMemcpyHostToDevice))
         gpuErrchk(cudaMemcpy(d_BackwardLandmarks, backwardLandmarks, sizeof(unsigned) * static_cast<u64>(sinkStart) * BellmanFordKernels::LANDMARK_VERTICES, cudaMemcpyHostToDevice))
         landmarksActive = true;
-
-        std::vector<unsigned> hubDistances(n);
-        solve(hubVertex);
-        gpuErrchk(cudaMemcpy(hubDistances.data(), d_Distances, sizeof(unsigned) * n, cudaMemcpyDeviceToHost))
 
         auto KEY = [&](const u32x2& edge) -> i32
         {
@@ -2222,8 +2231,7 @@ std::vector<ShortestPathResult> BellmanFord::bellmanFordIntFilteredLazyVirtualFu
         gpuErrchk(cudaMemcpy(d_RealMinKeys, realMinKeys.data(), sizeof(i32) * n, cudaMemcpyHostToDevice))
         std::cout << "Hub: " << hubVertex << std::endl;
 
-        toHub.resize(n);
-        allToHub(hubVertex, toHub);
+        toHub = std::move(hubBackwardDistances);
     }
     // hub setup
 

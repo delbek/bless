@@ -21,8 +21,8 @@ namespace BellmanFordKernels
     constexpr u32 SHARED_MEMORY_CARVEOUT = 30;
 
     constexpr i32 NO_CUT = INT_MIN;
+    constexpr u32 SAMPLES = 8;
     constexpr u32 HUB_CANDIDATES = 4096;
-    constexpr u32 HUB_SAMPLES = 8;
     constexpr u32 LANDMARK_VERTICES = 8;
     constexpr u32 LANDMARK_CANDIDATES = 64;
     constexpr u32 LANDMARK_SAMPLE_SHIFT = 20;
@@ -1533,7 +1533,16 @@ namespace BellmanFordKernels
                     u32 idx = ws + laneID;
                     u32 we = ws + WARP_SIZE;
 
+                    bool activeOwner = count != 0 && start < we && end > ws;
+                    unsigned slot = start > ws ? start - ws : 0;
+                    unsigned slotStarts = activeOwner ? 1u << slot : 0;
+                    slotStarts = reduce(warp, slotStarts, bit_or<unsigned>());
+                    if (activeOwner) table[slot] = laneID;
+                    warp.sync();
+                    u32 owner = table[WARP_SIZE - 1 - __clz(slotStarts & (UNSIGNED_MAX >> (WARP_SIZE - 1 - laneID)))]; // inverse
+
                     u64 keep = 0;
+                    /*
                     u32 owner = 0;
                     bool activeOwner = count != 0 && start < we && end > ws;
                     #pragma unroll
@@ -1541,6 +1550,7 @@ namespace BellmanFordKernels
                     {
                         if (warp.shfl(end, owner + step - 1) <= idx) owner += step;
                     }
+                    */
 
                     u32 ownerBase = warp.shfl(myBase, owner);
                     u64 ownerWord = warp.shfl(word, owner);
@@ -1665,20 +1675,31 @@ namespace BellmanFordKernels
                     base = atomicAdd(frontierNextSize, total);
                 }
                 base = warp.shfl(base, WARP_SIZE - 1);
-                for (u32 position = 0; position < total; position += WARP_SIZE)
+                for (u32 ws = 0; ws < total; ws += WARP_SIZE)
                 {
-                    u32 index = position + laneID;
+                    u32 idx = ws + laneID;
+                    unsigned we = ws + WARP_SIZE;
+
+                    bool activeOwner = count != 0 && start < we && end > ws;
+                    unsigned slot = start > ws ? start - ws : 0;
+                    unsigned slotStarts = activeOwner ? 1u << slot : 0;
+                    slotStarts = reduce(warp, slotStarts, bit_or<unsigned>());
+                    if (activeOwner) table[slot] = laneID;
+                    warp.sync();
+                    u32 owner = table[WARP_SIZE - 1 - __clz(slotStarts & (UNSIGNED_MAX >> (WARP_SIZE - 1 - laneID)))]; // inverse
+                    /*
                     u32 owner = 0;
                     #pragma unroll
                     for (u32 step = WARP_SIZE >> 1; step > 0; step >>= 1)
                     {
-                        if (warp.shfl(end, owner + step - 1) <= index) owner += step;
+                        if (warp.shfl(end, owner + step - 1) <= idx) owner += step;
                     }
+                    */
                     u32 ownerFirstVirtual = warp.shfl(firstVirtual, owner);
                     u32 ownerStart = warp.shfl(start, owner);
-                    if (index < total)
+                    if (idx < total)
                     {
-                        __stcg(frontier + base + index, ownerFirstVirtual + index - ownerStart);
+                        __stcg(frontier + base + idx, ownerFirstVirtual + idx - ownerStart);
                     }
                 }
             }
