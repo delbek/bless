@@ -12,10 +12,10 @@ namespace BellmanFordKernels
     constexpr u32 BIG_PUSH_THRESHOLD = 256;
     constexpr u32 BIG_PUSH_CAPACITY = 65536;
 
-    constexpr unsigned TOPK_MAX_QUEUE_SIZE = 8388608;
-    constexpr unsigned TOPK_BASE_QUEUE_SIZE = 2097152;
-    constexpr unsigned TOPK_MIN_QUEUE_SIZE = 65536;
-    constexpr unsigned ADAPT_RATIO = 16;
+    constexpr u32 TOPK_MAX_QUEUE_SIZE = 8388608;
+    constexpr u32 TOPK_BASE_QUEUE_SIZE = 2097152;
+    constexpr u32 TOPK_MIN_QUEUE_SIZE = 65536;
+    constexpr u32 ADAPT_RATIO = 16;
 
     constexpr u32 PERSISTENT_WINDOW_MIB = 28;
     constexpr u32 SHARED_MEMORY_CARVEOUT = 30;
@@ -43,51 +43,51 @@ namespace BellmanFordKernels
 
     struct BellmanFordPerformance
     {
-        unsigned noLevels;
-        unsigned* numFrontiers;
-        unsigned* numRealFrontiers;
-        unsigned* config;
-        unsigned* numSkipped;
-        unsigned* numRelaxations;
-        unsigned* numPathChange;
-        unsigned* numDistanceChange;
-        unsigned* numSettled;
-        unsigned long long* levelTime;
-        unsigned long long* lazyCost;
-        unsigned long long* cacheCost;
+        u32 noLevels;
+        u32* numFrontiers;
+        u32* numRealFrontiers;
+        u32* config;
+        u32* numSkipped;
+        u32* numRelaxations;
+        u32* numPathChange;
+        u32* numDistanceChange;
+        u32* numSettled;
+        u64* levelTime;
+        u64* lazyCost;
+        u64* cacheCost;
     };
 
-    __host__ BellmanFordPerformance* allocatePerformanceDevice(unsigned n)
+    __host__ BellmanFordPerformance* allocatePerformanceDevice(u32 n)
     {
-        unsigned* d_NumFrontiers;
-        unsigned* d_NumRealFrontiers;
-        unsigned* d_Config;
-        unsigned* d_NumSkipped;
-        unsigned* d_NumRelaxations;
-        unsigned* d_NumPathChange;
-        unsigned* d_NumDistanceChange;
-        unsigned* d_NumSettled;
-        unsigned long long* d_LevelTime;
-        unsigned long long* d_LazyCost;
-        unsigned long long* d_CacheCost;
-        gpuErrchk(cudaMalloc(&d_NumFrontiers, sizeof(unsigned) * n))
-        gpuErrchk(cudaMalloc(&d_NumRealFrontiers, sizeof(unsigned) * n))
-        gpuErrchk(cudaMalloc(&d_Config, sizeof(unsigned) * n))
-        gpuErrchk(cudaMalloc(&d_NumSkipped, sizeof(unsigned) * n))
-        gpuErrchk(cudaMalloc(&d_NumRelaxations, sizeof(unsigned) * n))
-        gpuErrchk(cudaMalloc(&d_NumPathChange, sizeof(unsigned) * n))
-        gpuErrchk(cudaMalloc(&d_NumDistanceChange, sizeof(unsigned) * n))
-        gpuErrchk(cudaMalloc(&d_NumSettled, sizeof(unsigned) * n))
-        gpuErrchk(cudaMalloc(&d_LevelTime, sizeof(unsigned long long) * n))
-        gpuErrchk(cudaMalloc(&d_LazyCost, sizeof(unsigned long long) * n))
-        gpuErrchk(cudaMalloc(&d_CacheCost, sizeof(unsigned long long) * n))
+        u32* d_NumFrontiers;
+        u32* d_NumRealFrontiers;
+        u32* d_Config;
+        u32* d_NumSkipped;
+        u32* d_NumRelaxations;
+        u32* d_NumPathChange;
+        u32* d_NumDistanceChange;
+        u32* d_NumSettled;
+        u64* d_LevelTime;
+        u64* d_LazyCost;
+        u64* d_CacheCost;
+        gpuErrchk(cudaMalloc(&d_NumFrontiers, sizeof(u32) * n))
+        gpuErrchk(cudaMalloc(&d_NumRealFrontiers, sizeof(u32) * n))
+        gpuErrchk(cudaMalloc(&d_Config, sizeof(u32) * n))
+        gpuErrchk(cudaMalloc(&d_NumSkipped, sizeof(u32) * n))
+        gpuErrchk(cudaMalloc(&d_NumRelaxations, sizeof(u32) * n))
+        gpuErrchk(cudaMalloc(&d_NumPathChange, sizeof(u32) * n))
+        gpuErrchk(cudaMalloc(&d_NumDistanceChange, sizeof(u32) * n))
+        gpuErrchk(cudaMalloc(&d_NumSettled, sizeof(u32) * n))
+        gpuErrchk(cudaMalloc(&d_LevelTime, sizeof(u64) * n))
+        gpuErrchk(cudaMalloc(&d_LazyCost, sizeof(u64) * n))
+        gpuErrchk(cudaMalloc(&d_CacheCost, sizeof(u64) * n))
 
-        gpuErrchk(cudaMemset(d_NumRealFrontiers, 0, sizeof(unsigned) * n))
-        gpuErrchk(cudaMemset(d_NumSkipped, 0, sizeof(unsigned) * n))
-        gpuErrchk(cudaMemset(d_NumRelaxations, 0, sizeof(unsigned) * n))
-        gpuErrchk(cudaMemset(d_NumPathChange, 0, sizeof(unsigned) * n))
-        gpuErrchk(cudaMemset(d_NumDistanceChange, 0, sizeof(unsigned) * n))
-        gpuErrchk(cudaMemset(d_NumSettled, 0, sizeof(unsigned) * n))
+        gpuErrchk(cudaMemset(d_NumRealFrontiers, 0, sizeof(u32) * n))
+        gpuErrchk(cudaMemset(d_NumSkipped, 0, sizeof(u32) * n))
+        gpuErrchk(cudaMemset(d_NumRelaxations, 0, sizeof(u32) * n))
+        gpuErrchk(cudaMemset(d_NumPathChange, 0, sizeof(u32) * n))
+        gpuErrchk(cudaMemset(d_NumDistanceChange, 0, sizeof(u32) * n))
+        gpuErrchk(cudaMemset(d_NumSettled, 0, sizeof(u32) * n))
 
         BellmanFordKernels::BellmanFordPerformance performance;
         performance.noLevels = 0;
@@ -118,29 +118,29 @@ namespace BellmanFordKernels
 
         BellmanFordKernels::BellmanFordPerformance ret;
         ret.noLevels = performance.noLevels;
-        ret.numFrontiers = new unsigned[ret.noLevels];
-        ret.numRealFrontiers = new unsigned[ret.noLevels];
-        ret.config = new unsigned[ret.noLevels];
-        ret.numSkipped = new unsigned[ret.noLevels];
-        ret.numRelaxations = new unsigned[ret.noLevels];
-        ret.numPathChange = new unsigned[ret.noLevels];
-        ret.numDistanceChange = new unsigned[ret.noLevels];
-        ret.numSettled = new unsigned[ret.noLevels];
-        ret.levelTime = new unsigned long long[ret.noLevels + 1];
-        ret.lazyCost = new unsigned long long[ret.noLevels + 1];
-        ret.cacheCost = new unsigned long long[ret.noLevels + 1];
+        ret.numFrontiers = new u32[ret.noLevels];
+        ret.numRealFrontiers = new u32[ret.noLevels];
+        ret.config = new u32[ret.noLevels];
+        ret.numSkipped = new u32[ret.noLevels];
+        ret.numRelaxations = new u32[ret.noLevels];
+        ret.numPathChange = new u32[ret.noLevels];
+        ret.numDistanceChange = new u32[ret.noLevels];
+        ret.numSettled = new u32[ret.noLevels];
+        ret.levelTime = new u64[ret.noLevels + 1];
+        ret.lazyCost = new u64[ret.noLevels + 1];
+        ret.cacheCost = new u64[ret.noLevels + 1];
 
-        gpuErrchk(cudaMemcpy(ret.numFrontiers, performance.numFrontiers, sizeof(unsigned) * ret.noLevels, cudaMemcpyDeviceToHost))
-        gpuErrchk(cudaMemcpy(ret.numRealFrontiers, performance.numRealFrontiers, sizeof(unsigned) * ret.noLevels, cudaMemcpyDeviceToHost))
-        gpuErrchk(cudaMemcpy(ret.config, performance.config, sizeof(unsigned) * ret.noLevels, cudaMemcpyDeviceToHost))
-        gpuErrchk(cudaMemcpy(ret.numSkipped, performance.numSkipped, sizeof(unsigned) * ret.noLevels, cudaMemcpyDeviceToHost))
-        gpuErrchk(cudaMemcpy(ret.numRelaxations, performance.numRelaxations, sizeof(unsigned) * ret.noLevels, cudaMemcpyDeviceToHost))
-        gpuErrchk(cudaMemcpy(ret.numPathChange, performance.numPathChange, sizeof(unsigned) * ret.noLevels, cudaMemcpyDeviceToHost))
-        gpuErrchk(cudaMemcpy(ret.numDistanceChange, performance.numDistanceChange, sizeof(unsigned) * ret.noLevels, cudaMemcpyDeviceToHost))
-        gpuErrchk(cudaMemcpy(ret.numSettled, performance.numSettled, sizeof(unsigned) * ret.noLevels, cudaMemcpyDeviceToHost))
-        gpuErrchk(cudaMemcpy(ret.levelTime, performance.levelTime, sizeof(unsigned long long) * (ret.noLevels + 1), cudaMemcpyDeviceToHost))
-        gpuErrchk(cudaMemcpy(ret.lazyCost, performance.lazyCost, sizeof(unsigned long long) * (ret.noLevels + 1), cudaMemcpyDeviceToHost))
-        gpuErrchk(cudaMemcpy(ret.cacheCost, performance.cacheCost, sizeof(unsigned long long) * (ret.noLevels + 1), cudaMemcpyDeviceToHost))
+        gpuErrchk(cudaMemcpy(ret.numFrontiers, performance.numFrontiers, sizeof(u32) * ret.noLevels, cudaMemcpyDeviceToHost))
+        gpuErrchk(cudaMemcpy(ret.numRealFrontiers, performance.numRealFrontiers, sizeof(u32) * ret.noLevels, cudaMemcpyDeviceToHost))
+        gpuErrchk(cudaMemcpy(ret.config, performance.config, sizeof(u32) * ret.noLevels, cudaMemcpyDeviceToHost))
+        gpuErrchk(cudaMemcpy(ret.numSkipped, performance.numSkipped, sizeof(u32) * ret.noLevels, cudaMemcpyDeviceToHost))
+        gpuErrchk(cudaMemcpy(ret.numRelaxations, performance.numRelaxations, sizeof(u32) * ret.noLevels, cudaMemcpyDeviceToHost))
+        gpuErrchk(cudaMemcpy(ret.numPathChange, performance.numPathChange, sizeof(u32) * ret.noLevels, cudaMemcpyDeviceToHost))
+        gpuErrchk(cudaMemcpy(ret.numDistanceChange, performance.numDistanceChange, sizeof(u32) * ret.noLevels, cudaMemcpyDeviceToHost))
+        gpuErrchk(cudaMemcpy(ret.numSettled, performance.numSettled, sizeof(u32) * ret.noLevels, cudaMemcpyDeviceToHost))
+        gpuErrchk(cudaMemcpy(ret.levelTime, performance.levelTime, sizeof(u64) * (ret.noLevels + 1), cudaMemcpyDeviceToHost))
+        gpuErrchk(cudaMemcpy(ret.lazyCost, performance.lazyCost, sizeof(u64) * (ret.noLevels + 1), cudaMemcpyDeviceToHost))
+        gpuErrchk(cudaMemcpy(ret.cacheCost, performance.cacheCost, sizeof(u64) * (ret.noLevels + 1), cudaMemcpyDeviceToHost))
 
         gpuErrchk(cudaFree(performance.numFrontiers))
         gpuErrchk(cudaFree(performance.numRealFrontiers))
@@ -172,26 +172,26 @@ namespace BellmanFordKernels
         delete[] performance.cacheCost;
     }
     
-    __global__ void integerBellmanFordFiltered( const unsigned* const __restrict__ rowPtrs,
-                                                const unsigned* const __restrict__ cols,
-                                                const unsigned* const __restrict__ vals,
-                                                unsigned long long* const __restrict__ distances,
-                                                unsigned* __restrict__ frontier,
-                                                unsigned* __restrict__ frontierNext,
-                                                unsigned* const __restrict__ frontierNextSize,
+    __global__ void integerBellmanFordFiltered( const u32* const __restrict__ rowPtrs,
+                                                const u32* const __restrict__ cols,
+                                                const u32* const __restrict__ vals,
+                                                u64* const __restrict__ distances,
+                                                u32* __restrict__ frontier,
+                                                u32* __restrict__ frontierNext,
+                                                u32* const __restrict__ frontierNextSize,
                                                 BellmanFordPerformance* const __restrict__ performance)
     {
         auto grid = this_grid();
-        const unsigned threadID = blockIdx.x * blockDim.x + threadIdx.x;
-        const unsigned noThreads = gridDim.x * blockDim.x;
+        const u32 threadID = blockIdx.x * blockDim.x + threadIdx.x;
+        const u32 noThreads = gridDim.x * blockDim.x;
 
-        const unsigned virtualWarpSize = WARP_SIZE;
-        const unsigned noWarps = noThreads / virtualWarpSize;
-        const unsigned warpID = threadID / virtualWarpSize;
-        const unsigned laneID = threadID % virtualWarpSize;
+        const u32 virtualWarpSize = WARP_SIZE;
+        const u32 noWarps = noThreads / virtualWarpSize;
+        const u32 warpID = threadID / virtualWarpSize;
+        const u32 laneID = threadID % virtualWarpSize;
 
-        unsigned currQueueSize = 1;
-        unsigned iter = 0;
+        u32 currQueueSize = 1;
+        u32 iter = 0;
         while (currQueueSize != 0)
         {
             #ifdef PROFILING
@@ -209,27 +209,27 @@ namespace BellmanFordKernels
             grid.sync();
             ++iter;
             #ifdef PROFILING
-            unsigned relaxedCount = 0;
+            u32 relaxedCount = 0;
             #endif
-            for (unsigned i = warpID; i < currQueueSize; i += noWarps)
+            for (u32 i = warpID; i < currQueueSize; i += noWarps)
             {
-                unsigned u = frontier[i];
-                unsigned distanceU = static_cast<unsigned>(distances[u] >> 32);
-                unsigned s = rowPtrs[u];
-                unsigned e = rowPtrs[u + 1];
-                for (unsigned ptr = s + laneID; ptr < e; ptr += virtualWarpSize)
+                u32 u = frontier[i];
+                u32 distanceU = static_cast<u32>(distances[u] >> 32);
+                u32 s = rowPtrs[u];
+                u32 e = rowPtrs[u + 1];
+                for (u32 ptr = s + laneID; ptr < e; ptr += virtualWarpSize)
                 {
                     #ifdef PROFILING
                     ++relaxedCount;
                     #endif
-                    unsigned v = cols[ptr];
-                    unsigned newDistance = distanceU + vals[ptr];
-                    if (newDistance < static_cast<unsigned>(distances[v] >> 32))
+                    u32 v = cols[ptr];
+                    u32 newDistance = distanceU + vals[ptr];
+                    if (newDistance < static_cast<u32>(distances[v] >> 32))
                     {
-                        unsigned long long op = (static_cast<unsigned long long>(newDistance) << 32);
+                        u64 op = (static_cast<u64>(newDistance) << 32);
                         op |= iter;
-                        unsigned long long old = atomicMin(distances + v, op);
-                        if (old > op && static_cast<unsigned>(old & 0xFFFFFFFF) != iter)
+                        u64 old = atomicMin(distances + v, op);
+                        if (old > op && static_cast<u32>(old & 0xFFFFFFFF) != iter)
                         {
                             frontierNext[atomicAdd(frontierNextSize, 1)] = v;
                         }
@@ -252,32 +252,32 @@ namespace BellmanFordKernels
         #endif
     }
 
-    __global__ void integerBellmanFordFilteredLazyVirtualFullCoherent(  const unsigned* const __restrict__ nPtr,
-                                                                        const unsigned* const __restrict__ virtualRowPtrs,
+    __global__ void integerBellmanFordFilteredLazyVirtualFullCoherent(  const u32* const __restrict__ nPtr,
+                                                                        const u32* const __restrict__ virtualRowPtrs,
                                                                         const u32x2* const __restrict__ nonzeros,
-                                                                        const unsigned* const __restrict__ virtualToReal,
-                                                                        const unsigned* const __restrict__ realPtrs,
-                                                                        unsigned* const __restrict__ distances,
-                                                                        unsigned* const __restrict__ distancesNext,
-                                                                        unsigned* const __restrict__ frontier,
-                                                                        unsigned* const __restrict__ frontierInitialSize,
-                                                                        unsigned* const __restrict__ frontierNextSize,
+                                                                        const u32* const __restrict__ virtualToReal,
+                                                                        const u32* const __restrict__ realPtrs,
+                                                                        u32* const __restrict__ distances,
+                                                                        u32* const __restrict__ distancesNext,
+                                                                        u32* const __restrict__ frontier,
+                                                                        u32* const __restrict__ frontierInitialSize,
+                                                                        u32* const __restrict__ frontierNextSize,
                                                                         BellmanFordPerformance* const __restrict__ performance)
     {
         auto grid = this_grid();
-        const unsigned threadID = blockIdx.x * blockDim.x + threadIdx.x;
-        const unsigned noThreads = gridDim.x * blockDim.x;
+        const u32 threadID = blockIdx.x * blockDim.x + threadIdx.x;
+        const u32 noThreads = gridDim.x * blockDim.x;
 
-        const unsigned virtualWarpSize = WARP_SIZE;
-        const unsigned noWarps = noThreads / virtualWarpSize;
-        const unsigned warpID = threadID / virtualWarpSize;
-        const unsigned laneID = threadID % virtualWarpSize;
+        const u32 virtualWarpSize = WARP_SIZE;
+        const u32 noWarps = noThreads / virtualWarpSize;
+        const u32 warpID = threadID / virtualWarpSize;
+        const u32 laneID = threadID % virtualWarpSize;
 
-        unsigned n = *nPtr;
+        u32 n = *nPtr;
 
-        unsigned currQueueSize = loadL1normalL2stream(frontierInitialSize);
+        u32 currQueueSize = loadL1normalL2stream(frontierInitialSize);
         #ifdef PROFILING
-        unsigned level = 0;
+        u32 level = 0;
         #endif
         while (currQueueSize != 0)
         {
@@ -288,23 +288,23 @@ namespace BellmanFordKernels
                 performance->numFrontiers[performance->noLevels] = currQueueSize;
                 ++performance->noLevels;
             }
-            unsigned relaxedCount = 0;
+            u32 relaxedCount = 0;
             #endif
-            for (unsigned i = warpID; i < currQueueSize; i += noWarps)
+            for (u32 i = warpID; i < currQueueSize; i += noWarps)
             {
-                unsigned uVirtual = loadL1normalL2stream(frontier + i);
-                unsigned uReal = loadL1normalL2stream(virtualToReal + uVirtual);
-                unsigned distanceU = __ldcg(distancesNext + uReal);
-                unsigned s = loadL1normalL2stream(virtualRowPtrs + uVirtual);
-                unsigned e = loadL1normalL2stream(virtualRowPtrs + uVirtual + 1);
-                for (unsigned ptr = s + laneID; ptr < e; ptr += virtualWarpSize) // tail divergence could be significant
+                u32 uVirtual = loadL1normalL2stream(frontier + i);
+                u32 uReal = loadL1normalL2stream(virtualToReal + uVirtual);
+                u32 distanceU = __ldcg(distancesNext + uReal);
+                u32 s = loadL1normalL2stream(virtualRowPtrs + uVirtual);
+                u32 e = loadL1normalL2stream(virtualRowPtrs + uVirtual + 1);
+                for (u32 ptr = s + laneID; ptr < e; ptr += virtualWarpSize) // tail divergence could be significant
                 {
                     #ifdef PROFILING
                     ++relaxedCount;
                     #endif
                     u32x2 nonzero = nonzeros[ptr];
-                    unsigned newDistance = distanceU + nonzero.y;
-                    unsigned oldDistance = __ldcg(distancesNext + nonzero.x);
+                    u32 newDistance = distanceU + nonzero.y;
+                    u32 oldDistance = __ldcg(distancesNext + nonzero.x);
                     if (newDistance < oldDistance)
                     {
                         atomicMin(distancesNext + nonzero.x, newDistance);
@@ -325,38 +325,38 @@ namespace BellmanFordKernels
                 performance->lazyCost[performance->noLevels] = getTime();
             }
             #endif
-            for (unsigned i = threadID; i < n; i += noThreads)
+            for (u32 i = threadID; i < n; i += noThreads)
             {
-                unsigned distanceCurr = loadL1bypassL2stream(distances + i);
-                unsigned distanceNext = __ldcg(distancesNext + i);
+                u32 distanceCurr = loadL1bypassL2stream(distances + i);
+                u32 distanceNext = __ldcg(distancesNext + i);
                 if (distanceCurr != distanceNext)
                 {
                     storeL1bypassL2stream(distances + i, distanceNext);
 
-                    unsigned start = loadL1bypassL2stream(realPtrs + i); // why l1 normal l2 stream is not working for this
-                    unsigned end = loadL1bypassL2stream(realPtrs + i + 1); // since this load would be served faster
-                    unsigned scan = end - start;
+                    u32 start = loadL1bypassL2stream(realPtrs + i); // why l1 normal l2 stream is not working for this
+                    u32 end = loadL1bypassL2stream(realPtrs + i + 1); // since this load would be served faster
+                    u32 scan = end - start;
                     if (scan)
                     {
                         auto coalesced = coalesced_threads();
 
-                        for (unsigned stride = 1; stride < coalesced.size(); stride <<= 1)
+                        for (u32 stride = 1; stride < coalesced.size(); stride <<= 1)
                         {
-                            unsigned from = coalesced.shfl_up(scan, stride);
+                            u32 from = coalesced.shfl_up(scan, stride);
                             if (coalesced.thread_rank() >= stride)
                             {
                                 scan += from;
                             }
                         }
                         
-                        unsigned base = 0;
+                        u32 base = 0;
                         if (coalesced.thread_rank() == coalesced.size() - 1)
                         {
                             base = atomicAdd(frontierNextSize, scan);
                         }
                         base = coalesced.shfl(base, coalesced.size() - 1);
                         
-                        for (unsigned vid = start; vid < end; ++vid)
+                        for (u32 vid = start; vid < end; ++vid)
                         {
                             __stcg(frontier + base + --scan, vid);
                         }
@@ -378,27 +378,27 @@ namespace BellmanFordKernels
         #endif
     }
 
-    __global__ void landmarkKernel( const unsigned* const __restrict__ nPtr,
-                                    const unsigned* const __restrict__ kPtr,
-                                    const unsigned* const __restrict__ sourcePtr,
-                                    const unsigned* const __restrict__ landmarks,
-                                    unsigned* const __restrict__ distances)
+    __global__ void landmarkKernel( const u32* const __restrict__ nPtr,
+                                    const u32* const __restrict__ kPtr,
+                                    const u32* const __restrict__ sourcePtr,
+                                    const u32* const __restrict__ landmarks,
+                                    u32* const __restrict__ distances)
     {
-        const unsigned threadID = blockIdx.x * blockDim.x + threadIdx.x;
-        const unsigned noThreads = gridDim.x * blockDim.x;
+        const u32 threadID = blockIdx.x * blockDim.x + threadIdx.x;
+        const u32 noThreads = gridDim.x * blockDim.x;
 
-        unsigned n = *nPtr;
-        unsigned k = *kPtr;
-        unsigned source = *sourcePtr;
+        u32 n = *nPtr;
+        u32 k = *kPtr;
+        u32 source = *sourcePtr;
 
-        for (unsigned i = threadID; i < n; i += noThreads)
+        for (u32 i = threadID; i < n; i += noThreads)
         {
-            unsigned dist = distances[i];
-            for (unsigned lndidx = 0; lndidx < k; ++lndidx)
+            u32 dist = distances[i];
+            for (u32 lndidx = 0; lndidx < k; ++lndidx)
             {
-                unsigned sourceToLandmark = landmarks[static_cast<u64>(lndidx) * n + source];
-                unsigned landmarkToMe = landmarks[static_cast<u64>(lndidx) * n + i];
-                unsigned newDist = sourceToLandmark + landmarkToMe;
+                u32 sourceToLandmark = landmarks[static_cast<u64>(lndidx) * n + source];
+                u32 landmarkToMe = landmarks[static_cast<u64>(lndidx) * n + i];
+                u32 newDist = sourceToLandmark + landmarkToMe;
                 if (newDist < dist)
                 {
                     dist = newDist;
@@ -408,34 +408,34 @@ namespace BellmanFordKernels
         }
     }
     
-    __global__ void integerBellmanFordFilteredLazyVirtualFullCoherentSkipper(   const unsigned* const __restrict__ nPtr,
-                                                                                const unsigned* const __restrict__ virtualRowPtrs,
+    __global__ void integerBellmanFordFilteredLazyVirtualFullCoherentSkipper(   const u32* const __restrict__ nPtr,
+                                                                                const u32* const __restrict__ virtualRowPtrs,
                                                                                 const u32x2* const __restrict__ nonzeros,
-                                                                                const unsigned* const __restrict__ virtualToReal,
-                                                                                const unsigned* const __restrict__ realPtrs,
-                                                                                unsigned* const __restrict__ thresholds,
-                                                                                unsigned* const __restrict__ distances,
-                                                                                unsigned* const __restrict__ distancesNext,
-                                                                                unsigned* const __restrict__ frontier,
-                                                                                unsigned* const __restrict__ frontierInitialSize,
-                                                                                unsigned* const __restrict__ frontierNextSize,
+                                                                                const u32* const __restrict__ virtualToReal,
+                                                                                const u32* const __restrict__ realPtrs,
+                                                                                u32* const __restrict__ thresholds,
+                                                                                u32* const __restrict__ distances,
+                                                                                u32* const __restrict__ distancesNext,
+                                                                                u32* const __restrict__ frontier,
+                                                                                u32* const __restrict__ frontierInitialSize,
+                                                                                u32* const __restrict__ frontierNextSize,
                                                                                 BellmanFordPerformance* const __restrict__ performance)
     {
         auto warp = coalesced_threads();
         auto grid = this_grid();
-        const unsigned threadID = blockIdx.x * blockDim.x + threadIdx.x;
-        const unsigned noThreads = gridDim.x * blockDim.x;
+        const u32 threadID = blockIdx.x * blockDim.x + threadIdx.x;
+        const u32 noThreads = gridDim.x * blockDim.x;
 
-        const unsigned virtualWarpSize = WARP_SIZE;
-        const unsigned noWarps = noThreads / virtualWarpSize;
-        const unsigned warpID = threadID / virtualWarpSize;
-        const unsigned laneID = threadID % virtualWarpSize;
+        const u32 virtualWarpSize = WARP_SIZE;
+        const u32 noWarps = noThreads / virtualWarpSize;
+        const u32 warpID = threadID / virtualWarpSize;
+        const u32 laneID = threadID % virtualWarpSize;
 
-        unsigned n = *nPtr;
+        u32 n = *nPtr;
 
-        unsigned currQueueSize = loadL1normalL2stream(frontierInitialSize);
+        u32 currQueueSize = loadL1normalL2stream(frontierInitialSize);
         #ifdef PROFILING
-        unsigned level = 0;
+        u32 level = 0;
         #endif
         while (currQueueSize != 0)
         {
@@ -446,15 +446,15 @@ namespace BellmanFordKernels
                 performance->numFrontiers[performance->noLevels] = currQueueSize;
                 ++performance->noLevels;
             }
-            unsigned relaxedCount = 0;
-            unsigned skippedCount = 0;
+            u32 relaxedCount = 0;
+            u32 skippedCount = 0;
             #endif
-            for (unsigned i = warpID; i < currQueueSize; i += noWarps) // 012 543 876
+            for (u32 i = warpID; i < currQueueSize; i += noWarps) // 012 543 876
             {
-                unsigned virtualID = loadL1normalL2stream(frontier + i);
-                unsigned threshold = thresholds[virtualID];
-                unsigned realID = loadL1normalL2stream(virtualToReal + virtualID);
-                unsigned distance = __ldcg(distancesNext + realID);
+                u32 virtualID = loadL1normalL2stream(frontier + i);
+                u32 threshold = thresholds[virtualID];
+                u32 realID = loadL1normalL2stream(virtualToReal + virtualID);
+                u32 distance = __ldcg(distancesNext + realID);
                 if (distance >= threshold)
                 {
                     #ifdef PROFILING
@@ -466,27 +466,27 @@ namespace BellmanFordKernels
                     continue;
                 }
 
-                unsigned s = loadL1normalL2stream(virtualRowPtrs + virtualID);
-                unsigned e = loadL1normalL2stream(virtualRowPtrs + virtualID + 1);
+                u32 s = loadL1normalL2stream(virtualRowPtrs + virtualID);
+                u32 e = loadL1normalL2stream(virtualRowPtrs + virtualID + 1);
 
-                unsigned updatedThreshold = 0;
-                for (unsigned ptr = s + laneID; ptr < e; ptr += virtualWarpSize)
+                u32 updatedThreshold = 0;
+                for (u32 ptr = s + laneID; ptr < e; ptr += virtualWarpSize)
                 {
                     #ifdef PROFILING
                     ++relaxedCount;
                     #endif
                     u32x2 nonzero = nonzeros[ptr];
-                    unsigned newDistance = distance + nonzero.y;
-                    unsigned oldDistance = __ldcg(distancesNext + nonzero.x);
-                    unsigned bound = min(oldDistance, newDistance);
-                    unsigned newThreshold = bound > nonzero.y ? bound - nonzero.y : 0;
+                    u32 newDistance = distance + nonzero.y;
+                    u32 oldDistance = __ldcg(distancesNext + nonzero.x);
+                    u32 bound = min(oldDistance, newDistance);
+                    u32 newThreshold = bound > nonzero.y ? bound - nonzero.y : 0;
                     updatedThreshold = newThreshold > updatedThreshold ? newThreshold : updatedThreshold;
                     if (newDistance < oldDistance)
                     {
                         atomicMin(distancesNext + nonzero.x, newDistance);
                     }
                 }
-                updatedThreshold = reduce(warp, updatedThreshold, greater<unsigned>());
+                updatedThreshold = reduce(warp, updatedThreshold, greater<u32>());
                 if (warp.thread_rank() == 0 && threshold != updatedThreshold)
                 {
                     __stcg(thresholds + virtualID, updatedThreshold);
@@ -507,38 +507,38 @@ namespace BellmanFordKernels
                 performance->lazyCost[performance->noLevels] = getTime();
             }
             #endif
-            for (unsigned i = threadID; i < n; i += noThreads)
+            for (u32 i = threadID; i < n; i += noThreads)
             {
-                unsigned distanceCurr = loadL1bypassL2stream(distances + i);
-                unsigned distanceNext = __ldcg(distancesNext + i);
+                u32 distanceCurr = loadL1bypassL2stream(distances + i);
+                u32 distanceNext = __ldcg(distancesNext + i);
                 if (distanceCurr != distanceNext)
                 {
                     storeL1bypassL2stream(distances + i, distanceNext);
 
-                    unsigned start = loadL1bypassL2stream(realPtrs + i);
-                    unsigned end = loadL1bypassL2stream(realPtrs + i + 1);
-                    unsigned scan = end - start;
+                    u32 start = loadL1bypassL2stream(realPtrs + i);
+                    u32 end = loadL1bypassL2stream(realPtrs + i + 1);
+                    u32 scan = end - start;
                     if (scan)
                     {
                         auto coalesced = coalesced_threads();
 
-                        for (unsigned stride = 1; stride < coalesced.size(); stride <<= 1)
+                        for (u32 stride = 1; stride < coalesced.size(); stride <<= 1)
                         {
-                            unsigned from = coalesced.shfl_up(scan, stride);
+                            u32 from = coalesced.shfl_up(scan, stride);
                             if (coalesced.thread_rank() >= stride)
                             {
                                 scan += from;
                             }
                         }
                         
-                        unsigned base = 0;
+                        u32 base = 0;
                         if (coalesced.thread_rank() == coalesced.size() - 1)
                         {
                             base = atomicAdd(frontierNextSize, scan);
                         }
                         base = coalesced.shfl(base, coalesced.size() - 1);
                         
-                        for (unsigned vid = start; vid < end; ++vid)
+                        for (u32 vid = start; vid < end; ++vid)
                         {
                             __stcg(frontier + base + --scan, vid);
                         }
@@ -560,7 +560,7 @@ namespace BellmanFordKernels
         #endif
     }
 
-    __device__ inline unsigned hash(unsigned x, unsigned iteration)
+    __device__ inline u32 hash(u32 x, u32 iteration)
     {
         x ^= iteration * 0x9e3779b9U;
         x ^= x >> 16;
@@ -571,35 +571,35 @@ namespace BellmanFordKernels
         return x;
     }
 
-    __global__ void pstepping(  const unsigned* const __restrict__ nPtr,
-                                const unsigned* const __restrict__ virtualRowPtrs,
+    __global__ void pstepping(  const u32* const __restrict__ nPtr,
+                                const u32* const __restrict__ virtualRowPtrs,
                                 const u32x2* const __restrict__ nonzeros,
-                                const unsigned* const __restrict__ virtualToReal,
-                                const unsigned* const __restrict__ realPtrs,
-                                unsigned* const __restrict__ distances,
-                                unsigned* const __restrict__ distancesNext,
+                                const u32* const __restrict__ virtualToReal,
+                                const u32* const __restrict__ realPtrs,
+                                u32* const __restrict__ distances,
+                                u32* const __restrict__ distancesNext,
                                 u32x2* const __restrict__ topkQueue,
-                                unsigned* const __restrict__ noActiveVerticesPtr,
-                                unsigned* const __restrict__ frontier,
-                                unsigned* const __restrict__ frontierInitialSize,
-                                unsigned* const __restrict__ frontierNextSize,
+                                u32* const __restrict__ noActiveVerticesPtr,
+                                u32* const __restrict__ frontier,
+                                u32* const __restrict__ frontierInitialSize,
+                                u32* const __restrict__ frontierNextSize,
                                 BellmanFordPerformance* const __restrict__ performance)
     {
         auto warp = coalesced_threads();
         auto grid = this_grid();
-        const unsigned threadID = blockIdx.x * blockDim.x + threadIdx.x;
-        const unsigned noThreads = gridDim.x * blockDim.x;
+        const u32 threadID = blockIdx.x * blockDim.x + threadIdx.x;
+        const u32 noThreads = gridDim.x * blockDim.x;
 
-        const unsigned virtualWarpSize = WARP_SIZE;
-        const unsigned noWarps = noThreads / virtualWarpSize;
-        const unsigned warpID = threadID / virtualWarpSize;
-        const unsigned laneID = threadID % virtualWarpSize;
+        const u32 virtualWarpSize = WARP_SIZE;
+        const u32 noWarps = noThreads / virtualWarpSize;
+        const u32 warpID = threadID / virtualWarpSize;
+        const u32 laneID = threadID % virtualWarpSize;
 
-        unsigned n = *nPtr;
+        u32 n = *nPtr;
 
-        unsigned currQueueSize = loadL1normalL2stream(frontierInitialSize);
-        unsigned level = 0;
-        unsigned activeVertices;
+        u32 currQueueSize = loadL1normalL2stream(frontierInitialSize);
+        u32 level = 0;
+        u32 activeVertices;
         while (currQueueSize != 0)
         {
             #ifdef PROFILING
@@ -609,35 +609,35 @@ namespace BellmanFordKernels
                 performance->numFrontiers[performance->noLevels] = currQueueSize;
                 ++performance->noLevels;
             }
-            unsigned relaxedCount = 0;
-            unsigned skippedCount = 0;
+            u32 relaxedCount = 0;
+            u32 skippedCount = 0;
             #endif
             activeVertices = 0;
-            for (unsigned i = warpID; i < currQueueSize; i += noWarps)
+            for (u32 i = warpID; i < currQueueSize; i += noWarps)
             {
-                unsigned virtualID = loadL1normalL2stream(frontier + i);
-                unsigned realID = loadL1normalL2stream(virtualToReal + virtualID);
-                unsigned distance = __ldcg(distancesNext + realID);
+                u32 virtualID = loadL1normalL2stream(frontier + i);
+                u32 realID = loadL1normalL2stream(virtualToReal + virtualID);
+                u32 distance = __ldcg(distancesNext + realID);
 
-                unsigned s = loadL1normalL2stream(virtualRowPtrs + virtualID);
-                unsigned e = loadL1normalL2stream(virtualRowPtrs + virtualID + 1);
+                u32 s = loadL1normalL2stream(virtualRowPtrs + virtualID);
+                u32 e = loadL1normalL2stream(virtualRowPtrs + virtualID + 1);
 
-                for (unsigned ptr = s + laneID; ptr < e; ptr += virtualWarpSize)
+                for (u32 ptr = s + laneID; ptr < e; ptr += virtualWarpSize)
                 {
                     #ifdef PROFILING
                     ++relaxedCount;
                     #endif
                     u32x2 nonzero = nonzeros[ptr];
-                    unsigned newDistance = distance + nonzero.y;
-                    unsigned oldDistance = __ldcg(distancesNext + nonzero.x);
+                    u32 newDistance = distance + nonzero.y;
+                    u32 oldDistance = __ldcg(distancesNext + nonzero.x);
                     if (newDistance < oldDistance)
                     {
                         ++activeVertices;
                     	atomicMin(distancesNext + nonzero.x, newDistance);
                         
                         auto coalesced = coalesced_threads();
-                        unsigned hashed = hash(nonzero.x, level);
-                        unsigned slotid = (((reduce(coalesced, hashed, bit_xor<unsigned>()) + coalesced.thread_rank())) & (MAX_QUEUE_SIZE - 1));
+                        u32 hashed = hash(nonzero.x, level);
+                        u32 slotid = (((reduce(coalesced, hashed, bit_xor<u32>()) + coalesced.thread_rank())) & (MAX_QUEUE_SIZE - 1));
                         u32x2 slot = topkQueue[slotid];
                         if (newDistance < slot.x)
                         {
@@ -700,7 +700,7 @@ namespace BellmanFordKernels
             if (warp.thread_rank() == 0) atomicAdd(performance->numSkipped + level, skippedCount);
             #endif
 
-            activeVertices = reduce(warp, activeVertices, plus<unsigned>());
+            activeVertices = reduce(warp, activeVertices, plus<u32>());
             if (warp.thread_rank() == 0) atomicAdd(noActiveVerticesPtr, activeVertices);
             grid.sync();
 
@@ -709,8 +709,8 @@ namespace BellmanFordKernels
             {
                 performance->lazyCost[performance->noLevels] = getTime();
             }
-            unsigned noReal = 0;
-            unsigned config;
+            u32 noReal = 0;
+            u32 config;
             #endif
 
             activeVertices = loadL1normalL2stream(noActiveVerticesPtr);
@@ -721,13 +721,13 @@ namespace BellmanFordKernels
                 config = 0;
                 #endif
 
-                for (unsigned i = threadID; i < MAX_QUEUE_SIZE; i += noThreads)
+                for (u32 i = threadID; i < MAX_QUEUE_SIZE; i += noThreads)
                 {
                     u32x2 slot = topkQueue[i];
                     if (slot.y != UNSIGNED_MAX)
                     {
-                        unsigned distanceCurr = loadL1bypassL2stream(distances + slot.y);
-                        unsigned distanceNext = __ldcg(distancesNext + slot.y);
+                        u32 distanceCurr = loadL1bypassL2stream(distances + slot.y);
+                        u32 distanceNext = __ldcg(distancesNext + slot.y);
 
                         topkQueue[i] = {UNSIGNED_MAX, UNSIGNED_MAX};
                         if (distanceCurr != distanceNext)
@@ -738,24 +738,24 @@ namespace BellmanFordKernels
                             ++noReal;
                             #endif
 
-                            unsigned start = loadL1bypassL2stream(realPtrs + slot.y);
-                            unsigned end = loadL1bypassL2stream(realPtrs + slot.y + 1);
-                            unsigned scan = end - start;
+                            u32 start = loadL1bypassL2stream(realPtrs + slot.y);
+                            u32 end = loadL1bypassL2stream(realPtrs + slot.y + 1);
+                            u32 scan = end - start;
                             if (scan)
                             {
                                 auto coalesced = coalesced_threads();
-                                for (unsigned stride = 1; stride < coalesced.size(); stride <<= 1)
+                                for (u32 stride = 1; stride < coalesced.size(); stride <<= 1)
                                 {
-                                    unsigned from = coalesced.shfl_up(scan, stride);
+                                    u32 from = coalesced.shfl_up(scan, stride);
                                     if (coalesced.thread_rank() >= stride) scan += from;
                                 }
-                                unsigned base = 0;
+                                u32 base = 0;
                                 if (coalesced.thread_rank() == coalesced.size() - 1)
                                 {
                                     base = atomicAdd(frontierNextSize, scan);
                                 }
                                 base = coalesced.shfl(base, coalesced.size() - 1);
-                                for (unsigned vid = start; vid < end; ++vid)
+                                for (u32 vid = start; vid < end; ++vid)
                                 {
                                     __stcg(frontier + base + --scan, vid);
                                 }
@@ -769,10 +769,10 @@ namespace BellmanFordKernels
                 #ifdef PROFILING
                 config = 2;
                 #endif
-                for (unsigned i = threadID; i < n; i += noThreads)
+                for (u32 i = threadID; i < n; i += noThreads)
                 {
-                    unsigned distanceCurr = loadL1bypassL2stream(distances + i);
-                    unsigned distanceNext = __ldcg(distancesNext + i);
+                    u32 distanceCurr = loadL1bypassL2stream(distances + i);
+                    u32 distanceNext = __ldcg(distancesNext + i);
                     if (distanceCurr != distanceNext)
                     {
                         storeL1bypassL2stream(distances + i, distanceNext);
@@ -781,24 +781,24 @@ namespace BellmanFordKernels
                         ++noReal;
                         #endif
 
-                        unsigned start = loadL1bypassL2stream(realPtrs + i);
-                        unsigned end = loadL1bypassL2stream(realPtrs + i + 1);
-                        unsigned scan = end - start;
+                        u32 start = loadL1bypassL2stream(realPtrs + i);
+                        u32 end = loadL1bypassL2stream(realPtrs + i + 1);
+                        u32 scan = end - start;
                         if (scan)
                         {
                             auto coalesced = coalesced_threads();
-                            for (unsigned stride = 1; stride < coalesced.size(); stride <<= 1)
+                            for (u32 stride = 1; stride < coalesced.size(); stride <<= 1)
                             {
-                                unsigned from = coalesced.shfl_up(scan, stride);
+                                u32 from = coalesced.shfl_up(scan, stride);
                                 if (coalesced.thread_rank() >= stride) scan += from;
                             }
-                            unsigned base = 0;
+                            u32 base = 0;
                             if (coalesced.thread_rank() == coalesced.size() - 1)
                             {
                                 base = atomicAdd(frontierNextSize, scan);
                             }
                             base = coalesced.shfl(base, coalesced.size() - 1);
-                            for (unsigned vid = start; vid < end; ++vid)
+                            for (u32 vid = start; vid < end; ++vid)
                             {
                                 __stcg(frontier + base + --scan, vid);
                             }
@@ -810,7 +810,7 @@ namespace BellmanFordKernels
             if (threadID == 0) storeL1bypassL2stream(noActiveVerticesPtr, 0);
             currQueueSize = loadL1normalL2stream(frontierNextSize);
             #ifdef PROFILING
-            noReal = reduce(warp, noReal, plus<unsigned>());
+            noReal = reduce(warp, noReal, plus<u32>());
             if (warp.thread_rank() == 0) atomicAdd(performance->numRealFrontiers + performance->noLevels, noReal);
             if (threadID == 0) performance->config[performance->noLevels - 1] = config;
             #endif
@@ -825,36 +825,36 @@ namespace BellmanFordKernels
         #endif
     }
 
-    __global__ void psteppingChained(   const unsigned* const __restrict__ nPtr,
-                                        const unsigned* const __restrict__ virtualRowPtrs,
+    __global__ void psteppingChained(   const u32* const __restrict__ nPtr,
+                                        const u32* const __restrict__ virtualRowPtrs,
                                         const u32x2* const __restrict__ nonzeros,
-                                        const unsigned* const __restrict__ virtualToReal,
-                                        const unsigned* const __restrict__ realPtrs,
-                                        unsigned* const __restrict__ distances,
-                                        unsigned* const __restrict__ distancesNext,
+                                        const u32* const __restrict__ virtualToReal,
+                                        const u32* const __restrict__ realPtrs,
+                                        u32* const __restrict__ distances,
+                                        u32* const __restrict__ distancesNext,
                                         u32x2* const __restrict__ topkQueues,
-                                        unsigned* const __restrict__ numEnqueuedPtr,
-                                        unsigned* const __restrict__ frontier,
-                                        unsigned* const __restrict__ frontierInitialSize,
-                                        unsigned* const __restrict__ frontierNextSize,
+                                        u32* const __restrict__ numEnqueuedPtr,
+                                        u32* const __restrict__ frontier,
+                                        u32* const __restrict__ frontierInitialSize,
+                                        u32* const __restrict__ frontierNextSize,
                                         BellmanFordPerformance* const __restrict__ performance)
     {
         auto warp = coalesced_threads();
         auto grid = this_grid();
-        const unsigned threadID = blockIdx.x * blockDim.x + threadIdx.x;
-        const unsigned noThreads = gridDim.x * blockDim.x;
+        const u32 threadID = blockIdx.x * blockDim.x + threadIdx.x;
+        const u32 noThreads = gridDim.x * blockDim.x;
 
-        const unsigned virtualWarpSize = WARP_SIZE;
-        const unsigned noWarps = noThreads / virtualWarpSize;
-        const unsigned warpID = threadID / virtualWarpSize;
-        const unsigned laneID = threadID % virtualWarpSize;
+        const u32 virtualWarpSize = WARP_SIZE;
+        const u32 noWarps = noThreads / virtualWarpSize;
+        const u32 warpID = threadID / virtualWarpSize;
+        const u32 laneID = threadID % virtualWarpSize;
 
-        unsigned n = *nPtr;
+        u32 n = *nPtr;
 
-        unsigned currentQueueIdx = 0;
+        u32 currentQueueIdx = 0;
 
-        unsigned currQueueSize = loadL1normalL2stream(frontierInitialSize);
-        unsigned level = 0;
+        u32 currQueueSize = loadL1normalL2stream(frontierInitialSize);
+        u32 level = 0;
         while (currQueueSize != 0)
         {
             #ifdef PROFILING
@@ -864,38 +864,38 @@ namespace BellmanFordKernels
                 performance->numFrontiers[performance->noLevels] = currQueueSize;
                 ++performance->noLevels;
             }
-            unsigned relaxedCount = 0;
-            unsigned skippedCount = 0;
+            u32 relaxedCount = 0;
+            u32 skippedCount = 0;
             #endif
-            for (unsigned i = warpID; i < currQueueSize; i += noWarps)
+            for (u32 i = warpID; i < currQueueSize; i += noWarps)
             {
-                unsigned virtualID = loadL1normalL2stream(frontier + i);
-                unsigned realID = loadL1normalL2stream(virtualToReal + virtualID);
-                unsigned distance = __ldcg(distancesNext + realID);
+                u32 virtualID = loadL1normalL2stream(frontier + i);
+                u32 realID = loadL1normalL2stream(virtualToReal + virtualID);
+                u32 distance = __ldcg(distancesNext + realID);
 
-                unsigned s = loadL1normalL2stream(virtualRowPtrs + virtualID);
-                unsigned e = loadL1normalL2stream(virtualRowPtrs + virtualID + 1);
+                u32 s = loadL1normalL2stream(virtualRowPtrs + virtualID);
+                u32 e = loadL1normalL2stream(virtualRowPtrs + virtualID + 1);
 
-                for (unsigned ptr = s + laneID; ptr < e; ptr += virtualWarpSize)
+                for (u32 ptr = s + laneID; ptr < e; ptr += virtualWarpSize)
                 {
                     #ifdef PROFILING
                     ++relaxedCount;
                     #endif
                     u32x2 nonzero = nonzeros[ptr];
-                    unsigned newDistance = distance + nonzero.y;
-                    unsigned oldDistance = __ldcg(distancesNext + nonzero.x);
+                    u32 newDistance = distance + nonzero.y;
+                    u32 oldDistance = __ldcg(distancesNext + nonzero.x);
                     if (newDistance < oldDistance)
                     {
                     	atomicMin(distancesNext + nonzero.x, newDistance);
                         
                         u32x2 replace = {newDistance, nonzero.x};
-                        for (unsigned q = 0; q < NUM_QUEUES; ++q)
+                        for (u32 q = 0; q < NUM_QUEUES; ++q)
                         {
-                            unsigned qidx = ((q + currentQueueIdx) & (NUM_QUEUES - 1));
+                            u32 qidx = ((q + currentQueueIdx) & (NUM_QUEUES - 1));
 
                             auto coalesced = coalesced_threads();
-                            unsigned hashed = hash(nonzero.x, level);
-                            unsigned slotid = (((reduce(coalesced, hashed, bit_xor<unsigned>()) + coalesced.thread_rank())) & (MAX_QUEUE_SIZE - 1));
+                            u32 hashed = hash(nonzero.x, level);
+                            u32 slotid = (((reduce(coalesced, hashed, bit_xor<u32>()) + coalesced.thread_rank())) & (MAX_QUEUE_SIZE - 1));
                             u32x2 slot = topkQueues[qidx * MAX_QUEUE_SIZE + slotid];
                             
                             if (replace.x < slot.x)
@@ -930,27 +930,27 @@ namespace BellmanFordKernels
             {
                 performance->lazyCost[performance->noLevels] = getTime();
             }
-            unsigned noReal = 0;
-            unsigned config;
+            u32 noReal = 0;
+            u32 config;
             #endif
 
             #ifdef PROFILING
             config = 0;
             #endif
 
-            unsigned numEnqueued;
-            for (unsigned q = 0; q < NUM_QUEUES; ++q)
+            u32 numEnqueued;
+            for (u32 q = 0; q < NUM_QUEUES; ++q)
             {
                 numEnqueued = 0;
 
-                unsigned qidx = ((q + currentQueueIdx) & (NUM_QUEUES - 1));
-                for (unsigned i = threadID; i < MAX_QUEUE_SIZE; i += noThreads)
+                u32 qidx = ((q + currentQueueIdx) & (NUM_QUEUES - 1));
+                for (u32 i = threadID; i < MAX_QUEUE_SIZE; i += noThreads)
                 {
                     u32x2 slot = topkQueues[qidx * MAX_QUEUE_SIZE + i];
                     if (slot.y != UNSIGNED_MAX)
                     {
-                        unsigned distanceCurr = loadL1bypassL2stream(distances + slot.y);
-                        unsigned distanceNext = __ldcg(distancesNext + slot.y);
+                        u32 distanceCurr = loadL1bypassL2stream(distances + slot.y);
+                        u32 distanceNext = __ldcg(distancesNext + slot.y);
 
                         topkQueues[qidx * MAX_QUEUE_SIZE + i] = {UNSIGNED_MAX, UNSIGNED_MAX};
                         if (distanceCurr != distanceNext)
@@ -962,24 +962,24 @@ namespace BellmanFordKernels
                             ++noReal;
                             #endif
 
-                            unsigned start = loadL1bypassL2stream(realPtrs + slot.y);
-                            unsigned end = loadL1bypassL2stream(realPtrs + slot.y + 1);
-                            unsigned scan = end - start;
+                            u32 start = loadL1bypassL2stream(realPtrs + slot.y);
+                            u32 end = loadL1bypassL2stream(realPtrs + slot.y + 1);
+                            u32 scan = end - start;
                             if (scan)
                             {
                                 auto coalesced = coalesced_threads();
-                                for (unsigned stride = 1; stride < coalesced.size(); stride <<= 1)
+                                for (u32 stride = 1; stride < coalesced.size(); stride <<= 1)
                                 {
-                                    unsigned from = coalesced.shfl_up(scan, stride);
+                                    u32 from = coalesced.shfl_up(scan, stride);
                                     if (coalesced.thread_rank() >= stride) scan += from;
                                 }
-                                unsigned base = 0;
+                                u32 base = 0;
                                 if (coalesced.thread_rank() == coalesced.size() - 1)
                                 {
                                     base = atomicAdd(frontierNextSize, scan);
                                 }
                                 base = coalesced.shfl(base, coalesced.size() - 1);
-                                for (unsigned vid = start; vid < end; ++vid)
+                                for (u32 vid = start; vid < end; ++vid)
                                 {
                                     __stcg(frontier + base + --scan, vid);
                                 }
@@ -987,7 +987,7 @@ namespace BellmanFordKernels
                         }
                     }
                 }
-                numEnqueued = reduce(warp, numEnqueued, plus<unsigned>());
+                numEnqueued = reduce(warp, numEnqueued, plus<u32>());
                 grid.sync();
                 if (warp.thread_rank() == 0)
                 {
@@ -1008,10 +1008,10 @@ namespace BellmanFordKernels
                 #ifdef PROFILING
                 config = 2;
                 #endif
-                for (unsigned i = threadID; i < n; i += noThreads)
+                for (u32 i = threadID; i < n; i += noThreads)
                 {
-                    unsigned distanceCurr = loadL1bypassL2stream(distances + i);
-                    unsigned distanceNext = __ldcg(distancesNext + i);
+                    u32 distanceCurr = loadL1bypassL2stream(distances + i);
+                    u32 distanceNext = __ldcg(distancesNext + i);
                     if (distanceCurr != distanceNext)
                     {
                         storeL1bypassL2stream(distances + i, distanceNext);
@@ -1020,24 +1020,24 @@ namespace BellmanFordKernels
                         ++noReal;
                         #endif
 
-                        unsigned start = loadL1bypassL2stream(realPtrs + i);
-                        unsigned end = loadL1bypassL2stream(realPtrs + i + 1);
-                        unsigned scan = end - start;
+                        u32 start = loadL1bypassL2stream(realPtrs + i);
+                        u32 end = loadL1bypassL2stream(realPtrs + i + 1);
+                        u32 scan = end - start;
                         if (scan)
                         {
                             auto coalesced = coalesced_threads();
-                            for (unsigned stride = 1; stride < coalesced.size(); stride <<= 1)
+                            for (u32 stride = 1; stride < coalesced.size(); stride <<= 1)
                             {
-                                unsigned from = coalesced.shfl_up(scan, stride);
+                                u32 from = coalesced.shfl_up(scan, stride);
                                 if (coalesced.thread_rank() >= stride) scan += from;
                             }
-                            unsigned base = 0;
+                            u32 base = 0;
                             if (coalesced.thread_rank() == coalesced.size() - 1)
                             {
                                 base = atomicAdd(frontierNextSize, scan);
                             }
                             base = coalesced.shfl(base, coalesced.size() - 1);
-                            for (unsigned vid = start; vid < end; ++vid)
+                            for (u32 vid = start; vid < end; ++vid)
                             {
                                 __stcg(frontier + base + --scan, vid);
                             }
@@ -1049,7 +1049,7 @@ namespace BellmanFordKernels
             if (threadID == 0) storeL1bypassL2stream(numEnqueuedPtr, 0);
             currQueueSize = loadL1normalL2stream(frontierNextSize);
             #ifdef PROFILING
-            noReal = reduce(warp, noReal, plus<unsigned>());
+            noReal = reduce(warp, noReal, plus<u32>());
             if (warp.thread_rank() == 0) atomicAdd(performance->numRealFrontiers + performance->noLevels, noReal);
             if (threadID == 0) performance->config[performance->noLevels - 1] = config;
             #endif
@@ -1064,33 +1064,33 @@ namespace BellmanFordKernels
         #endif
     }
 
-    __global__ void psteppingV2(const unsigned* const __restrict__ nPtr,
-                                const unsigned* const __restrict__ virtualRowPtrs,
+    __global__ void psteppingV2(const u32* const __restrict__ nPtr,
+                                const u32* const __restrict__ virtualRowPtrs,
                                 const u32x2* const __restrict__ nonzeros,
-                                const unsigned* const __restrict__ virtualToReal,
-                                const unsigned* const __restrict__ realPtrs,
-                                unsigned* const __restrict__ distances,
-                                unsigned* const __restrict__ distancesNext,
+                                const u32* const __restrict__ virtualToReal,
+                                const u32* const __restrict__ realPtrs,
+                                u32* const __restrict__ distances,
+                                u32* const __restrict__ distancesNext,
                                 u32x2* const __restrict__ topkQueue,
-                                unsigned* const __restrict__ frontier,
-                                unsigned* const __restrict__ frontierInitialSize,
-                                unsigned* const __restrict__ frontierNextSize,
+                                u32* const __restrict__ frontier,
+                                u32* const __restrict__ frontierInitialSize,
+                                u32* const __restrict__ frontierNextSize,
                                 BellmanFordPerformance* const __restrict__ performance)
     {
         auto warp = coalesced_threads();
         auto grid = this_grid();
-        const unsigned threadID = blockIdx.x * blockDim.x + threadIdx.x;
-        const unsigned noThreads = gridDim.x * blockDim.x;
+        const u32 threadID = blockIdx.x * blockDim.x + threadIdx.x;
+        const u32 noThreads = gridDim.x * blockDim.x;
 
-        const unsigned virtualWarpSize = WARP_SIZE;
-        const unsigned noWarps = noThreads / virtualWarpSize;
-        const unsigned warpID = threadID / virtualWarpSize;
-        const unsigned laneID = threadID % virtualWarpSize;
+        const u32 virtualWarpSize = WARP_SIZE;
+        const u32 noWarps = noThreads / virtualWarpSize;
+        const u32 warpID = threadID / virtualWarpSize;
+        const u32 laneID = threadID % virtualWarpSize;
 
-        unsigned n = *nPtr;
+        u32 n = *nPtr;
 
-        unsigned currQueueSize = loadL1normalL2stream(frontierInitialSize);
-        unsigned level = 0;
+        u32 currQueueSize = loadL1normalL2stream(frontierInitialSize);
+        u32 level = 0;
         while (currQueueSize != 0)
         {
             #ifdef PROFILING
@@ -1100,26 +1100,26 @@ namespace BellmanFordKernels
                 performance->numFrontiers[performance->noLevels] = currQueueSize;
                 ++performance->noLevels;
             }
-            unsigned relaxedCount = 0;
-            unsigned skippedCount = 0;
+            u32 relaxedCount = 0;
+            u32 skippedCount = 0;
             #endif
-            for (unsigned i = warpID; i < currQueueSize; i += noWarps)
+            for (u32 i = warpID; i < currQueueSize; i += noWarps)
             {
-                unsigned virtualID = loadL1normalL2stream(frontier + i);
-                unsigned realID = loadL1normalL2stream(virtualToReal + virtualID);
-                unsigned distance = __ldcg(distancesNext + realID);
+                u32 virtualID = loadL1normalL2stream(frontier + i);
+                u32 realID = loadL1normalL2stream(virtualToReal + virtualID);
+                u32 distance = __ldcg(distancesNext + realID);
 
-                unsigned s = loadL1normalL2stream(virtualRowPtrs + virtualID);
-                unsigned e = loadL1normalL2stream(virtualRowPtrs + virtualID + 1);
+                u32 s = loadL1normalL2stream(virtualRowPtrs + virtualID);
+                u32 e = loadL1normalL2stream(virtualRowPtrs + virtualID + 1);
                 
-                for (unsigned ptr = s + laneID; ptr < e; ptr += virtualWarpSize)
+                for (u32 ptr = s + laneID; ptr < e; ptr += virtualWarpSize)
                 {
                     #ifdef PROFILING
                     ++relaxedCount;
                     #endif
                     u32x2 nonzero = nonzeros[ptr];
-                    unsigned newDistance = distance + nonzero.y;
-                    unsigned oldDistance = __ldcg(distancesNext + nonzero.x);
+                    u32 newDistance = distance + nonzero.y;
+                    u32 oldDistance = __ldcg(distancesNext + nonzero.x);
                     if (newDistance < oldDistance)
                     {
                     	atomicMin(distancesNext + nonzero.x, newDistance);
@@ -1142,23 +1142,23 @@ namespace BellmanFordKernels
             {
                 performance->lazyCost[performance->noLevels] = getTime();
             }
-            unsigned noReal = 0;
-            unsigned config;
+            u32 noReal = 0;
+            u32 config;
             #endif
 
             #ifdef PROFILING
             config = 0;
             #endif
 
-            for (unsigned i = threadID; i < n; i += noThreads)
+            for (u32 i = threadID; i < n; i += noThreads)
             {
-                unsigned distanceCurr = loadL1bypassL2stream(distances + i);
-                unsigned distanceNext = __ldcg(distancesNext + i);
+                u32 distanceCurr = loadL1bypassL2stream(distances + i);
+                u32 distanceNext = __ldcg(distancesNext + i);
                 if (distanceCurr != distanceNext)
                 {
                     auto coalesced = coalesced_threads();
-                    unsigned hashed = hash(i, level);
-                    unsigned slotid = (((reduce(coalesced, hashed, bit_xor<unsigned>()) + coalesced.thread_rank())) & (MAX_QUEUE_SIZE - 1));
+                    u32 hashed = hash(i, level);
+                    u32 slotid = (((reduce(coalesced, hashed, bit_xor<u32>()) + coalesced.thread_rank())) & (MAX_QUEUE_SIZE - 1));
                     u32x2 slot = topkQueue[slotid];
                     if (distanceNext < slot.x)
                     {
@@ -1169,7 +1169,7 @@ namespace BellmanFordKernels
 
             grid.sync();
 
-            for (unsigned i = threadID; i < MAX_QUEUE_SIZE; i += noThreads)
+            for (u32 i = threadID; i < MAX_QUEUE_SIZE; i += noThreads)
             {
                 u32x2 slot = topkQueue[i];
                 if (slot.y != UNSIGNED_MAX)
@@ -1177,9 +1177,9 @@ namespace BellmanFordKernels
                     topkQueue[i] = {UNSIGNED_MAX, UNSIGNED_MAX};
                     storeL1bypassL2stream(distances + slot.y, slot.x);
 
-                    unsigned start = loadL1bypassL2stream(realPtrs + slot.y);
-                    unsigned end = loadL1bypassL2stream(realPtrs + slot.y + 1);
-                    unsigned scan = end - start;
+                    u32 start = loadL1bypassL2stream(realPtrs + slot.y);
+                    u32 end = loadL1bypassL2stream(realPtrs + slot.y + 1);
+                    u32 scan = end - start;
                     if (scan)
                     {
                         #ifdef PROFILING
@@ -1187,18 +1187,18 @@ namespace BellmanFordKernels
                         #endif
 
                         auto coalesced = coalesced_threads();
-                        for (unsigned stride = 1; stride < coalesced.size(); stride <<= 1)
+                        for (u32 stride = 1; stride < coalesced.size(); stride <<= 1)
                         {
-                            unsigned from = coalesced.shfl_up(scan, stride);
+                            u32 from = coalesced.shfl_up(scan, stride);
                             if (coalesced.thread_rank() >= stride) scan += from;
                         }
-                        unsigned base = 0;
+                        u32 base = 0;
                         if (coalesced.thread_rank() == coalesced.size() - 1)
                         {
                             base = atomicAdd(frontierNextSize, scan);
                         }
                         base = coalesced.shfl(base, coalesced.size() - 1);
-                        for (unsigned vid = start; vid < end; ++vid)
+                        for (u32 vid = start; vid < end; ++vid)
                         {
                             __stcg(frontier + base + --scan, vid);
                         }
@@ -1208,7 +1208,7 @@ namespace BellmanFordKernels
             grid.sync();
             currQueueSize = loadL1normalL2stream(frontierNextSize);
             #ifdef PROFILING
-            noReal = reduce(warp, noReal, plus<unsigned>());
+            noReal = reduce(warp, noReal, plus<u32>());
             if (warp.thread_rank() == 0) atomicAdd(performance->numRealFrontiers + performance->noLevels, noReal);
             if (threadID == 0) performance->config[performance->noLevels - 1] = config;
             #endif
@@ -1223,18 +1223,18 @@ namespace BellmanFordKernels
         #endif
     }
 
-    __global__ void allToHub(   const unsigned n,
-                                const unsigned* const __restrict__ rowPtrs,
+    __global__ void allToHub(   const u32 n,
+                                const u32* const __restrict__ rowPtrs,
                                 const u32x2* const __restrict__ edges,
-                                unsigned* const R,
-                                unsigned* const changed)
+                                u32* const R,
+                                u32* const changed)
     {
         auto grid = this_grid();
         auto warp = coalesced_threads();
-        const unsigned noWarps = (gridDim.x * blockDim.x) / WARP_SIZE;
-        const unsigned warpID = (blockIdx.x * blockDim.x + threadIdx.x) / WARP_SIZE;
+        const u32 noWarps = (gridDim.x * blockDim.x) / WARP_SIZE;
+        const u32 warpID = (blockIdx.x * blockDim.x + threadIdx.x) / WARP_SIZE;
 
-        unsigned round = 0;
+        u32 round = 0;
         bool cont = true;
         while (cont)
         {
@@ -1242,14 +1242,14 @@ namespace BellmanFordKernels
             {
                 __stcg(changed + (round + 1) % 3, 0u);
             }
-            for (unsigned u = warpID; u < n; u += noWarps)
+            for (u32 u = warpID; u < n; u += noWarps)
             {
-                const unsigned current = __ldcg(R + u);
+                const u32 current = __ldcg(R + u);
                 u32 best = current;
-                for (unsigned e = rowPtrs[u] + warp.thread_rank(); e < rowPtrs[u + 1]; e += WARP_SIZE)
+                for (u32 e = rowPtrs[u] + warp.thread_rank(); e < rowPtrs[u + 1]; e += WARP_SIZE)
                 {
                     u32x2 edge = edges[e];
-                    unsigned targetDistance = __ldcg(R + edge.x);
+                    u32 targetDistance = __ldcg(R + edge.x);
                     if (targetDistance != UNSIGNED_MAX) best = min(best, targetDistance + edge.y);
                 }
                 best = reduce(warp, best, less<u32>());
@@ -1265,34 +1265,34 @@ namespace BellmanFordKernels
         }
     }
 
-    __global__ void setLandmarkDistances(   const unsigned sinkStart,
-                                            const unsigned n,
-                                            const unsigned source,
-                                            const unsigned* const forwardDistances,
-                                            const unsigned* const backwardDistances,
-                                            unsigned* distances)
+    __global__ void setLandmarkDistances(   const u32 sinkStart,
+                                            const u32 n,
+                                            const u32 source,
+                                            const u32* const forwardDistances,
+                                            const u32* const backwardDistances,
+                                            u32* distances)
     {
-        const unsigned threadID = blockIdx.x * blockDim.x + threadIdx.x;
-        const unsigned noThreads = gridDim.x * blockDim.x;
+        const u32 threadID = blockIdx.x * blockDim.x + threadIdx.x;
+        const u32 noThreads = gridDim.x * blockDim.x;
 
         __shared__ u32 sourceToLandmarks[LANDMARK_VERTICES];
-        for (unsigned k = threadIdx.x; k < LANDMARK_VERTICES; k += blockDim.x)
+        for (u32 k = threadIdx.x; k < LANDMARK_VERTICES; k += blockDim.x)
         {
             sourceToLandmarks[k] = backwardDistances[static_cast<u64>(source) * LANDMARK_VERTICES + k];
         }
         __syncthreads();
 
-        for (unsigned i = threadID; i < sinkStart; i += noThreads)
+        for (u32 i = threadID; i < sinkStart; i += noThreads)
         {
-            unsigned dist = UNSIGNED_MAX;
+            u32 dist = UNSIGNED_MAX;
             if (i == source) dist = 0;
             else
             {
-                for (unsigned k = 0; k < LANDMARK_VERTICES; ++k)
+                for (u32 k = 0; k < LANDMARK_VERTICES; ++k)
                 {
-                    unsigned sourceToLandmark = sourceToLandmarks[k];
-                    unsigned landmarkToMe = forwardDistances[static_cast<u64>(k) * sinkStart + i];
-                    unsigned newDist = sourceToLandmark != UNSIGNED_MAX && landmarkToMe != UNSIGNED_MAX ? sourceToLandmark + landmarkToMe : UNSIGNED_MAX;
+                    u32 sourceToLandmark = sourceToLandmarks[k];
+                    u32 landmarkToMe = forwardDistances[static_cast<u64>(k) * sinkStart + i];
+                    u32 newDist = sourceToLandmark != UNSIGNED_MAX && landmarkToMe != UNSIGNED_MAX ? sourceToLandmark + landmarkToMe : UNSIGNED_MAX;
                     if (newDist < dist)
                     {
                         dist = newDist;
@@ -1310,21 +1310,21 @@ namespace BellmanFordKernels
         return (n <= c) ? __fns(lo, 0, n) : __fns(static_cast<u32>(mask >> 32), 0, n - c) + 32;
     }
 
-    __global__ void psteppingV2Final(   const unsigned noSinkEdges,
-                                        const unsigned noWords,
+    __global__ void psteppingV2Final(   const u32 noSinkEdges,
+                                        const u32 noWords,
                                         const u32x4* const __restrict__ virtualMeta,
                                         const u32x2* const __restrict__ nonzeros,
-                                        const unsigned* const __restrict__ sinkSources,
+                                        const u32* const __restrict__ sinkSources,
                                         const u32x2* const __restrict__ sinkEdges,
-                                        const unsigned* const __restrict__ realPtrs,
-                                        unsigned* const __restrict__ distances,
+                                        const u32* const __restrict__ realPtrs,
+                                        u32* const __restrict__ distances,
                                         u32x2* const __restrict__ topkQueue,
-                                        unsigned* const __restrict__ frontier,
-                                        unsigned* const __restrict__ frontierInitialSize,
-                                        unsigned* const __restrict__ frontierNextSize,
+                                        u32* const __restrict__ frontier,
+                                        u32* const __restrict__ frontierInitialSize,
+                                        u32* const __restrict__ frontierNextSize,
                                         u64* const __restrict__ dirtyVertices,
                                         u32x4* const __restrict__ bigPushes,
-                                        unsigned* const __restrict__ bigPushCount,
+                                        u32* const __restrict__ bigPushCount,
                                         u32* const __restrict__ activeCount,
                                         u32* const __restrict__ frontierCount,
                                         const HubParameters hub,
@@ -1351,8 +1351,8 @@ namespace BellmanFordKernels
         
         u32 TOPK_QUEUE_SIZE = TOPK_BASE_QUEUE_SIZE;
 
-        unsigned currQueueSize = loadL1normalL2stream(frontierInitialSize);
-        unsigned level = 0;
+        u32 currQueueSize = loadL1normalL2stream(frontierInitialSize);
+        u32 level = 0;
         u32 ac = 1;
         u32 fc = 1;
         bool cont = currQueueSize != 0;
@@ -1365,8 +1365,8 @@ namespace BellmanFordKernels
                 performance->numFrontiers[performance->noLevels] = currQueueSize;
                 ++performance->noLevels;
             }
-            unsigned relaxedCount = 0;
-            unsigned noReal = 0;
+            u32 relaxedCount = 0;
+            u32 noReal = 0;
             #endif
 
             if (TOPK_QUEUE_SIZE <= TOPK_BASE_QUEUE_SIZE)
@@ -1383,16 +1383,16 @@ namespace BellmanFordKernels
             
             // Expand
             const bool spread = currQueueSize < noThreads;
-            for (unsigned base = spread ? warpID : warpID * WARP_SIZE; base < currQueueSize; base += spread ? currQueueSize : noWarps * WARP_SIZE)
+            for (u32 base = spread ? warpID : warpID * WARP_SIZE; base < currQueueSize; base += spread ? currQueueSize : noWarps * WARP_SIZE)
             {
-                unsigned j = spread ? base + laneID * noWarps : base + laneID;
-                unsigned i = j < currQueueSize ? j : UNSIGNED_MAX;
+                u32 j = spread ? base + laneID * noWarps : base + laneID;
+                u32 i = j < currQueueSize ? j : UNSIGNED_MAX;
 
-                unsigned distance;
+                u32 distance;
                 u32x4 meta;
                 if (i != UNSIGNED_MAX)
                 {
-                    unsigned virtualID = loadL1normalL2stream(frontier + i);
+                    u32 virtualID = loadL1normalL2stream(frontier + i);
                     meta = virtualMeta[virtualID];
                     distance = __ldcg(distances + meta.z);
 
@@ -1406,8 +1406,8 @@ namespace BellmanFordKernels
                     }
                 }
 
-                unsigned count = i != UNSIGNED_MAX ? meta.y - meta.x : 0;
-                unsigned end = count;
+                u32 count = i != UNSIGNED_MAX ? meta.y - meta.x : 0;
+                u32 end = count;
 
                 #pragma unroll
                 for (u32 stride = 1; stride < WARP_SIZE; stride <<= 1)
@@ -1418,20 +1418,20 @@ namespace BellmanFordKernels
                 u32 total = warp.shfl(end, WARP_SIZE - 1);
                 u32 start = end - count;
 
-                for (unsigned ws = 0; ws < total; ws += WARP_SIZE)
+                for (u32 ws = 0; ws < total; ws += WARP_SIZE)
                 {
-                    unsigned we = ws + WARP_SIZE;
-                    unsigned idx = ws + laneID;
+                    u32 we = ws + WARP_SIZE;
+                    u32 idx = ws + laneID;
                     bool activeOwner = count != 0 && start < we && end > ws;
-                    unsigned slot = start > ws ? start - ws : 0;
-                    unsigned slotStarts = activeOwner ? 1u << slot : 0;
-                    slotStarts = reduce(warp, slotStarts, bit_or<unsigned>());
+                    u32 slot = start > ws ? start - ws : 0;
+                    u32 slotStarts = activeOwner ? 1u << slot : 0;
+                    slotStarts = reduce(warp, slotStarts, bit_or<u32>());
                     if (activeOwner) table[slot] = laneID;
                     warp.sync();
                     u32 owner = table[WARP_SIZE - 1 - __clz(slotStarts & (UNSIGNED_MAX >> (WARP_SIZE - 1 - laneID)))]; // inverse
-                    unsigned ownerPtr = warp.shfl(meta.x, owner);
-                    unsigned ownerStart = warp.shfl(start, owner);
-                    unsigned ownerDistance = warp.shfl(distance, owner);
+                    u32 ownerPtr = warp.shfl(meta.x, owner);
+                    u32 ownerStart = warp.shfl(start, owner);
+                    u32 ownerDistance = warp.shfl(distance, owner);
                     bool survived = false;
                     u32 target;
                     u32 newDistance;
@@ -1448,7 +1448,7 @@ namespace BellmanFordKernels
                             survived = true;
                         }
                     }
-                    unsigned mask = warp.ballot(survived);
+                    u32 mask = warp.ballot(survived);
                     if (survived)
                     {
                         survivorBuffer[survivorCount + __popc(mask & ((1u << laneID) - 1))] = {target, newDistance};
@@ -1495,7 +1495,7 @@ namespace BellmanFordKernels
                 __stcg(frontierCount, 0);
             }
             #ifdef PROFILING
-            relaxedCount = reduce(warp, relaxedCount, plus<unsigned>());
+            relaxedCount = reduce(warp, relaxedCount, plus<u32>());
             if (laneID == 0) atomicAdd(performance->numRelaxations + level, relaxedCount);
             #endif
 
@@ -1534,9 +1534,9 @@ namespace BellmanFordKernels
                     u32 we = ws + WARP_SIZE;
 
                     bool activeOwner = count != 0 && start < we && end > ws;
-                    unsigned slot = start > ws ? start - ws : 0;
-                    unsigned slotStarts = activeOwner ? 1u << slot : 0;
-                    slotStarts = reduce(warp, slotStarts, bit_or<unsigned>());
+                    u32 slot = start > ws ? start - ws : 0;
+                    u32 slotStarts = activeOwner ? 1u << slot : 0;
+                    slotStarts = reduce(warp, slotStarts, bit_or<u32>());
                     if (activeOwner) table[slot] = laneID;
                     warp.sync();
                     u32 owner = table[WARP_SIZE - 1 - __clz(slotStarts & (UNSIGNED_MAX >> (WARP_SIZE - 1 - laneID)))]; // inverse
@@ -1573,8 +1573,8 @@ namespace BellmanFordKernels
                             ++ac;
                             keep |= (1ull << setBit);
                             auto coalesced = coalesced_threads();
-                            unsigned hashed = hash(i, level);
-                            unsigned slotid = (((reduce(coalesced, hashed, bit_xor<unsigned>()) + coalesced.thread_rank())) & (TOPK_QUEUE_SIZE - 1));
+                            u32 hashed = hash(i, level);
+                            u32 slotid = (((reduce(coalesced, hashed, bit_xor<u32>()) + coalesced.thread_rank())) & (TOPK_QUEUE_SIZE - 1));
                             u32x2 slot = topkQueue[slotid];
                             if (distance < slot.x)
                             {
@@ -1589,7 +1589,7 @@ namespace BellmanFordKernels
                         u32 otherOwner = warp.shfl_down(owner, stride);
                         if (otherOwner == owner) keep |= otherKeep;
                     }
-                    unsigned reducedLane = start > ws ? start - ws : 0;
+                    u32 reducedLane = start > ws ? start - ws : 0;
                     u64 reducedKeep = warp.shfl(keep, reducedLane);
                     if (activeOwner) newWord |= reducedKeep;
                 }
@@ -1599,7 +1599,7 @@ namespace BellmanFordKernels
             grid.sync();
 
             // Drain
-            for (unsigned i = threadID; i < TOPK_QUEUE_SIZE; i += noThreads)
+            for (u32 i = threadID; i < TOPK_QUEUE_SIZE; i += noThreads)
             {
                 u32 firstVirtual = 0;
                 u32 count = 0;
@@ -1678,12 +1678,12 @@ namespace BellmanFordKernels
                 for (u32 ws = 0; ws < total; ws += WARP_SIZE)
                 {
                     u32 idx = ws + laneID;
-                    unsigned we = ws + WARP_SIZE;
+                    u32 we = ws + WARP_SIZE;
 
                     bool activeOwner = count != 0 && start < we && end > ws;
-                    unsigned slot = start > ws ? start - ws : 0;
-                    unsigned slotStarts = activeOwner ? 1u << slot : 0;
-                    slotStarts = reduce(warp, slotStarts, bit_or<unsigned>());
+                    u32 slot = start > ws ? start - ws : 0;
+                    u32 slotStarts = activeOwner ? 1u << slot : 0;
+                    slotStarts = reduce(warp, slotStarts, bit_or<u32>());
                     if (activeOwner) table[slot] = laneID;
                     warp.sync();
                     u32 owner = table[WARP_SIZE - 1 - __clz(slotStarts & (UNSIGNED_MAX >> (WARP_SIZE - 1 - laneID)))]; // inverse
@@ -1723,20 +1723,20 @@ namespace BellmanFordKernels
                 }
             }
             #ifdef PROFILING
-            noReal = reduce(warp, noReal, plus<unsigned>());
+            noReal = reduce(warp, noReal, plus<u32>());
             if (laneID == 0) atomicAdd(performance->numRealFrontiers + performance->noLevels, noReal);
             #endif
             ac = __ldcg(activeCount);
             fc = __ldcg(frontierCount);
-            unsigned defCount = ac - fc;
+            u32 defCount = ac - fc;
             cont = currQueueSize != 0 || defCount != 0;
             grid.sync();
             ++level;
         }
 
-        for (unsigned i = threadID; i < noSinkEdges; i += noThreads)
+        for (u32 i = threadID; i < noSinkEdges; i += noThreads)
         {
-            unsigned distance = __ldcg(distances + sinkSources[i]);
+            u32 distance = __ldcg(distances + sinkSources[i]);
             if (distance != UNSIGNED_MAX)
             {
                 u32x2 edge = sinkEdges[i];
@@ -1765,66 +1765,66 @@ namespace BellmanFordKernels
     #undef pushBuffer
     #undef table
 
-    __global__ void psteppingV2FinalPrefetch(   const unsigned* const __restrict__ nPtr,
-                                                const unsigned* const __restrict__ virtualRowPtrs,
+    __global__ void psteppingV2FinalPrefetch(   const u32* const __restrict__ nPtr,
+                                                const u32* const __restrict__ virtualRowPtrs,
                                                 const u32x2* const __restrict__ nonzeros,
-                                                const unsigned* const __restrict__ virtualToReal,
-                                                const unsigned* const __restrict__ realPtrs,
-                                                unsigned* const __restrict__ distances,
-                                                unsigned* const __restrict__ distancesNext,
+                                                const u32* const __restrict__ virtualToReal,
+                                                const u32* const __restrict__ realPtrs,
+                                                u32* const __restrict__ distances,
+                                                u32* const __restrict__ distancesNext,
                                                 u32x2* const __restrict__ topkQueue,
-                                                unsigned* const __restrict__ frontier,
-                                                unsigned* const __restrict__ frontierInitialSize,
-                                                unsigned* const __restrict__ frontierNextSize)
+                                                u32* const __restrict__ frontier,
+                                                u32* const __restrict__ frontierInitialSize,
+                                                u32* const __restrict__ frontierNextSize)
     {
         auto warp = coalesced_threads();
         auto grid = this_grid();
-        const unsigned threadID = blockIdx.x * blockDim.x + threadIdx.x;
-        const unsigned noThreads = gridDim.x * blockDim.x;
+        const u32 threadID = blockIdx.x * blockDim.x + threadIdx.x;
+        const u32 noThreads = gridDim.x * blockDim.x;
 
-        const unsigned virtualWarpSize = WARP_SIZE;
-        const unsigned noWarps = noThreads / virtualWarpSize;
-        const unsigned warpID = threadID / virtualWarpSize;
-        const unsigned laneID = threadID % virtualWarpSize;
+        const u32 virtualWarpSize = WARP_SIZE;
+        const u32 noWarps = noThreads / virtualWarpSize;
+        const u32 warpID = threadID / virtualWarpSize;
+        const u32 laneID = threadID % virtualWarpSize;
 
-        unsigned n = *nPtr;
+        u32 n = *nPtr;
 
-        unsigned currQueueSize = loadL1normalL2stream(frontierInitialSize);
-        unsigned level = 0;
+        u32 currQueueSize = loadL1normalL2stream(frontierInitialSize);
+        u32 level = 0;
         while (currQueueSize != 0)
         {
-            unsigned noIters = (currQueueSize + PREFETCH_RANGE - 1) / PREFETCH_RANGE;
-            for (unsigned i = warpID; i < noIters; i += noWarps)
+            u32 noIters = (currQueueSize + PREFETCH_RANGE - 1) / PREFETCH_RANGE;
+            for (u32 i = warpID; i < noIters; i += noWarps)
             {
-                unsigned myFetch = i * PREFETCH_RANGE + laneID;
-                unsigned myDistance;
-                unsigned myS;
-                unsigned myE;
+                u32 myFetch = i * PREFETCH_RANGE + laneID;
+                u32 myDistance;
+                u32 myS;
+                u32 myE;
                 if (laneID < PREFETCH_RANGE && myFetch < currQueueSize)
                 {
-                    unsigned virtualID = loadL1normalL2stream(frontier + myFetch);
-                    unsigned realID = loadL1normalL2stream(virtualToReal + virtualID);
+                    u32 virtualID = loadL1normalL2stream(frontier + myFetch);
+                    u32 realID = loadL1normalL2stream(virtualToReal + virtualID);
                     myDistance = __ldcg(distancesNext + realID);
 
                     myS = loadL1normalL2stream(virtualRowPtrs + virtualID);
                     myE = loadL1normalL2stream(virtualRowPtrs + virtualID + 1);
                     #pragma unroll 8
-                    for (unsigned r = myS; r < myE; r += 16)
+                    for (u32 r = myS; r < myE; r += 16)
                     {
                         prefetchL1(nonzeros + r);
                     }
                 }
                 myFetch -= laneID;
-                for (unsigned iter = 0; iter < PREFETCH_RANGE && myFetch + iter < currQueueSize; ++iter)
+                for (u32 iter = 0; iter < PREFETCH_RANGE && myFetch + iter < currQueueSize; ++iter)
                 {
-                    unsigned distance = warp.shfl(myDistance, iter);
-                    unsigned s = warp.shfl(myS, iter);
-                    unsigned e = warp.shfl(myE, iter);
-                    for (unsigned ptr = s + laneID; ptr < e; ptr += virtualWarpSize)
+                    u32 distance = warp.shfl(myDistance, iter);
+                    u32 s = warp.shfl(myS, iter);
+                    u32 e = warp.shfl(myE, iter);
+                    for (u32 ptr = s + laneID; ptr < e; ptr += virtualWarpSize)
                     {
                         u32x2 nonzero = nonzeros[ptr];
-                        unsigned newDistance = distance + nonzero.y;
-                        unsigned oldDistance = __ldcg(distancesNext + nonzero.x);
+                        u32 newDistance = distance + nonzero.y;
+                        u32 oldDistance = __ldcg(distancesNext + nonzero.x);
                         if (newDistance < oldDistance)
                         {
                             atomicMin(distancesNext + nonzero.x, newDistance);
@@ -1839,15 +1839,15 @@ namespace BellmanFordKernels
 
             grid.sync();
 
-            for (unsigned i = threadID; i < n; i += noThreads)
+            for (u32 i = threadID; i < n; i += noThreads)
             {
-                unsigned distanceCurr = loadL1bypassL2stream(distances + i);
-                unsigned distanceNext = __ldcg(distancesNext + i);
+                u32 distanceCurr = loadL1bypassL2stream(distances + i);
+                u32 distanceNext = __ldcg(distancesNext + i);
                 if (distanceCurr != distanceNext)
                 {
                     auto coalesced = coalesced_threads();
-                    unsigned hashed = hash(i, level);
-                    unsigned slotid = (((reduce(coalesced, hashed, bit_xor<unsigned>()) + coalesced.thread_rank())) & (MAX_QUEUE_SIZE - 1));
+                    u32 hashed = hash(i, level);
+                    u32 slotid = (((reduce(coalesced, hashed, bit_xor<u32>()) + coalesced.thread_rank())) & (MAX_QUEUE_SIZE - 1));
                     u32x2 slot = topkQueue[slotid];
                     if (distanceNext < slot.x)
                     {
@@ -1858,7 +1858,7 @@ namespace BellmanFordKernels
 
             grid.sync();
 
-            for (unsigned i = threadID; i < MAX_QUEUE_SIZE; i += noThreads)
+            for (u32 i = threadID; i < MAX_QUEUE_SIZE; i += noThreads)
             {
                 u32x2 slot = topkQueue[i];
                 if (slot.y != UNSIGNED_MAX)
@@ -1866,24 +1866,24 @@ namespace BellmanFordKernels
                     topkQueue[i] = {UNSIGNED_MAX, UNSIGNED_MAX};
                     storeL1bypassL2stream(distances + slot.y, slot.x);
 
-                    unsigned start = loadL1bypassL2stream(realPtrs + slot.y);
-                    unsigned end = loadL1bypassL2stream(realPtrs + slot.y + 1);
-                    unsigned scan = end - start;
+                    u32 start = loadL1bypassL2stream(realPtrs + slot.y);
+                    u32 end = loadL1bypassL2stream(realPtrs + slot.y + 1);
+                    u32 scan = end - start;
                     if (scan)
                     {
                         auto coalesced = coalesced_threads();
-                        for (unsigned stride = 1; stride < coalesced.size(); stride <<= 1)
+                        for (u32 stride = 1; stride < coalesced.size(); stride <<= 1)
                         {
-                            unsigned from = coalesced.shfl_up(scan, stride);
+                            u32 from = coalesced.shfl_up(scan, stride);
                             if (coalesced.thread_rank() >= stride) scan += from;
                         }
-                        unsigned base = 0;
+                        u32 base = 0;
                         if (coalesced.thread_rank() == coalesced.size() - 1)
                         {
                             base = atomicAdd(frontierNextSize, scan);
                         }
                         base = coalesced.shfl(base, coalesced.size() - 1);
-                        for (unsigned vid = start; vid < end; ++vid)
+                        for (u32 vid = start; vid < end; ++vid)
                         {
                             __stcg(frontier + base + --scan, vid);
                         }
@@ -1897,35 +1897,35 @@ namespace BellmanFordKernels
         }
     }
 
-    __global__ void psteppingV2Parent(  const unsigned* const __restrict__ nPtr,
-                                        const unsigned* const __restrict__ virtualRowPtrs,
+    __global__ void psteppingV2Parent(  const u32* const __restrict__ nPtr,
+                                        const u32* const __restrict__ virtualRowPtrs,
                                         const u32x2* const __restrict__ nonzeros,
-                                        const unsigned* const __restrict__ virtualToReal,
-                                        const unsigned* const __restrict__ realPtrs,
-                                        unsigned* const __restrict__ distances,
-                                        unsigned* const __restrict__ distancesNext,
+                                        const u32* const __restrict__ virtualToReal,
+                                        const u32* const __restrict__ realPtrs,
+                                        u32* const __restrict__ distances,
+                                        u32* const __restrict__ distancesNext,
                                         u32x2* const __restrict__ topkQueue,
-                                        unsigned* const __restrict__ frontier,
-                                        unsigned* const __restrict__ frontierInitialSize,
-                                        unsigned* const __restrict__ frontierNextSize,
-                                        unsigned* const __restrict__ parents,
+                                        u32* const __restrict__ frontier,
+                                        u32* const __restrict__ frontierInitialSize,
+                                        u32* const __restrict__ frontierNextSize,
+                                        u32* const __restrict__ parents,
                                         BellmanFordPerformance* const __restrict__ performance)
     {
         auto warp = coalesced_threads();
         auto grid = this_grid();
-        const unsigned threadID = blockIdx.x * blockDim.x + threadIdx.x;
-        const unsigned noThreads = gridDim.x * blockDim.x;
+        const u32 threadID = blockIdx.x * blockDim.x + threadIdx.x;
+        const u32 noThreads = gridDim.x * blockDim.x;
 
-        const unsigned virtualWarpSize = WARP_SIZE;
-        const unsigned noWarps = noThreads / virtualWarpSize;
-        const unsigned warpID = threadID / virtualWarpSize;
-        const unsigned laneID = threadID % virtualWarpSize;
+        const u32 virtualWarpSize = WARP_SIZE;
+        const u32 noWarps = noThreads / virtualWarpSize;
+        const u32 warpID = threadID / virtualWarpSize;
+        const u32 laneID = threadID % virtualWarpSize;
 
-        unsigned n = *nPtr;
+        u32 n = *nPtr;
         bool first = false;
 
-        unsigned currQueueSize = loadL1normalL2stream(frontierInitialSize);
-        unsigned level = 0;
+        u32 currQueueSize = loadL1normalL2stream(frontierInitialSize);
+        u32 level = 0;
         while (currQueueSize != 0)
         {
             #ifdef PROFILING
@@ -1935,32 +1935,32 @@ namespace BellmanFordKernels
                 performance->numFrontiers[performance->noLevels] = currQueueSize;
                 ++performance->noLevels;
             }
-            unsigned relaxedCount = 0;
-            unsigned noPathChange = 0;
-            unsigned noDistanceChange = 0;
+            u32 relaxedCount = 0;
+            u32 noPathChange = 0;
+            u32 noDistanceChange = 0;
             #endif
-            for (unsigned i = warpID; i < currQueueSize; i += noWarps)
+            for (u32 i = warpID; i < currQueueSize; i += noWarps)
             {
-                unsigned virtualID = loadL1normalL2stream(frontier + i);
-                unsigned realID = loadL1normalL2stream(virtualToReal + virtualID);
-                unsigned distance = __ldcg(distancesNext + realID);
+                u32 virtualID = loadL1normalL2stream(frontier + i);
+                u32 realID = loadL1normalL2stream(virtualToReal + virtualID);
+                u32 distance = __ldcg(distancesNext + realID);
 
-                unsigned s = loadL1normalL2stream(virtualRowPtrs + virtualID);
-                unsigned e = loadL1normalL2stream(virtualRowPtrs + virtualID + 1);
+                u32 s = loadL1normalL2stream(virtualRowPtrs + virtualID);
+                u32 e = loadL1normalL2stream(virtualRowPtrs + virtualID + 1);
                 
-                for (unsigned ptr = s + laneID; ptr < e; ptr += virtualWarpSize)
+                for (u32 ptr = s + laneID; ptr < e; ptr += virtualWarpSize)
                 {
                     #ifdef PROFILING
                     ++relaxedCount;
                     #endif
                     u32x2 nonzero = nonzeros[ptr];
-                    unsigned newDistance = distance + nonzero.y;
-                    unsigned oldDistance = __ldcg(distancesNext + nonzero.x);
+                    u32 newDistance = distance + nonzero.y;
+                    u32 oldDistance = __ldcg(distancesNext + nonzero.x);
                     if (newDistance < oldDistance)
                     {
                     	atomicMin(distancesNext + nonzero.x, newDistance);
                         #ifdef PROFILING
-                        unsigned oldParent = parents[nonzero.x];
+                        u32 oldParent = parents[nonzero.x];
                         #endif
                         parents[nonzero.x] = realID;
                         #ifdef PROFILING
@@ -1981,9 +1981,9 @@ namespace BellmanFordKernels
                 __stcg(frontierNextSize, 0);
             }
             #ifdef PROFILING
-            relaxedCount = reduce(warp, relaxedCount, plus<unsigned>());
-            noPathChange = reduce(warp, noPathChange, plus<unsigned>());
-            noDistanceChange = reduce(warp, noDistanceChange, plus<unsigned>());
+            relaxedCount = reduce(warp, relaxedCount, plus<u32>());
+            noPathChange = reduce(warp, noPathChange, plus<u32>());
+            noDistanceChange = reduce(warp, noDistanceChange, plus<u32>());
             if (warp.thread_rank() == 0)
             {
                 atomicAdd(performance->numRelaxations + level, relaxedCount);
@@ -2000,8 +2000,8 @@ namespace BellmanFordKernels
             {
                 performance->lazyCost[performance->noLevels] = getTime();
             }
-            unsigned noReal = 0;
-            unsigned config;
+            u32 noReal = 0;
+            u32 config;
             #endif
 
             #ifdef PROFILING
@@ -2009,15 +2009,15 @@ namespace BellmanFordKernels
             #endif
 
             retry:
-            for (unsigned i = threadID; i < n; i += noThreads)
+            for (u32 i = threadID; i < n; i += noThreads)
             {
-                unsigned distanceCurr = loadL1bypassL2stream(distances + i);
-                unsigned distanceNext = __ldcg(distancesNext + i);
+                u32 distanceCurr = loadL1bypassL2stream(distances + i);
+                u32 distanceNext = __ldcg(distancesNext + i);
                 if (distanceCurr != distanceNext)
                 {
                     auto coalesced = coalesced_threads();
-                    unsigned hashed = hash(i, level);
-                    unsigned slotid = (((reduce(coalesced, hashed, bit_xor<unsigned>()) + coalesced.thread_rank())) & (MAX_QUEUE_SIZE - 1));
+                    u32 hashed = hash(i, level);
+                    u32 slotid = (((reduce(coalesced, hashed, bit_xor<u32>()) + coalesced.thread_rank())) & (MAX_QUEUE_SIZE - 1));
                     u32x2 slot = topkQueue[slotid];
                     if (distanceNext < slot.x)
                     {
@@ -2028,24 +2028,24 @@ namespace BellmanFordKernels
 
             grid.sync();
 
-            for (unsigned i = threadID; i < MAX_QUEUE_SIZE; i += noThreads)
+            for (u32 i = threadID; i < MAX_QUEUE_SIZE; i += noThreads)
             {
                 u32x2 slot = topkQueue[i];
                 if (slot.y != UNSIGNED_MAX)
                 {
                     topkQueue[i] = {UNSIGNED_MAX, UNSIGNED_MAX};
 
-                    unsigned parent = parents[slot.y];
-                    unsigned parentDistanceCurr = loadL1bypassL2stream(distances + parent);
-                    unsigned parentDistanceNext = __ldcg(distancesNext + parent);
+                    u32 parent = parents[slot.y];
+                    u32 parentDistanceCurr = loadL1bypassL2stream(distances + parent);
+                    u32 parentDistanceNext = __ldcg(distancesNext + parent);
 
                     if (first || parentDistanceCurr == parentDistanceNext)
                     {
                         storeL1bypassL2stream(distances + slot.y, slot.x);
 
-                        unsigned start = loadL1bypassL2stream(realPtrs + slot.y);
-                        unsigned end = loadL1bypassL2stream(realPtrs + slot.y + 1);
-                        unsigned scan = end - start;
+                        u32 start = loadL1bypassL2stream(realPtrs + slot.y);
+                        u32 end = loadL1bypassL2stream(realPtrs + slot.y + 1);
+                        u32 scan = end - start;
                         if (scan)
                         {
                             #ifdef PROFILING
@@ -2053,18 +2053,18 @@ namespace BellmanFordKernels
                             #endif
 
                             auto coalesced = coalesced_threads();
-                            for (unsigned stride = 1; stride < coalesced.size(); stride <<= 1)
+                            for (u32 stride = 1; stride < coalesced.size(); stride <<= 1)
                             {
-                                unsigned from = coalesced.shfl_up(scan, stride);
+                                u32 from = coalesced.shfl_up(scan, stride);
                                 if (coalesced.thread_rank() >= stride) scan += from;
                             }
-                            unsigned base = 0;
+                            u32 base = 0;
                             if (coalesced.thread_rank() == coalesced.size() - 1)
                             {
                                 base = atomicAdd(frontierNextSize, scan);
                             }
                             base = coalesced.shfl(base, coalesced.size() - 1);
-                            for (unsigned vid = start; vid < end; ++vid)
+                            for (u32 vid = start; vid < end; ++vid)
                             {
                                 __stcg(frontier + base + --scan, vid);
                             }
@@ -2087,7 +2087,7 @@ namespace BellmanFordKernels
                 first = false;
             }
             #ifdef PROFILING
-            noReal = reduce(warp, noReal, plus<unsigned>());
+            noReal = reduce(warp, noReal, plus<u32>());
             if (warp.thread_rank() == 0) atomicAdd(performance->numRealFrontiers + performance->noLevels, noReal);
             if (threadID == 0) performance->config[performance->noLevels - 1] = config;
             #endif
@@ -2102,41 +2102,41 @@ namespace BellmanFordKernels
         #endif
     }
 
-    __global__ void pDeltastepping( const unsigned* const __restrict__ nPtr,
-                                    const unsigned* const __restrict__ virtualRowPtrs,
+    __global__ void pDeltastepping( const u32* const __restrict__ nPtr,
+                                    const u32* const __restrict__ virtualRowPtrs,
                                     const u32x2* const __restrict__ nonzeros,
-                                    const unsigned* const __restrict__ virtualToReal,
-                                    const unsigned* const __restrict__ realPtrs,
-                                    unsigned* const __restrict__ distances,
-                                    unsigned* const __restrict__ distancesNext,
+                                    const u32* const __restrict__ virtualToReal,
+                                    const u32* const __restrict__ realPtrs,
+                                    u32* const __restrict__ distances,
+                                    u32* const __restrict__ distancesNext,
                                     u32x2* const __restrict__ topkQueue,
-                                    unsigned* const __restrict__ frontier,
-                                    unsigned* const __restrict__ frontierInitialSize,
-                                    unsigned* const __restrict__ frontierNextSize,
-                                    unsigned* const __restrict__ deltaPtr,
-                                    unsigned* const __restrict__ settled,
+                                    u32* const __restrict__ frontier,
+                                    u32* const __restrict__ frontierInitialSize,
+                                    u32* const __restrict__ frontierNextSize,
+                                    u32* const __restrict__ deltaPtr,
+                                    u32* const __restrict__ settled,
                                     BellmanFordPerformance* const __restrict__ performance)
     {
         auto warp = coalesced_threads();
         auto grid = this_grid();
-        const unsigned threadID = blockIdx.x * blockDim.x + threadIdx.x;
-        const unsigned noThreads = gridDim.x * blockDim.x;
+        const u32 threadID = blockIdx.x * blockDim.x + threadIdx.x;
+        const u32 noThreads = gridDim.x * blockDim.x;
 
-        const unsigned virtualWarpSize = WARP_SIZE;
-        const unsigned noWarps = noThreads / virtualWarpSize;
-        const unsigned warpID = threadID / virtualWarpSize;
-        const unsigned laneID = threadID % virtualWarpSize;
+        const u32 virtualWarpSize = WARP_SIZE;
+        const u32 noWarps = noThreads / virtualWarpSize;
+        const u32 warpID = threadID / virtualWarpSize;
+        const u32 laneID = threadID % virtualWarpSize;
 
-        unsigned n = *nPtr;
-        unsigned delta = 0;
+        u32 n = *nPtr;
+        u32 delta = 0;
 
-        unsigned currQueueSize = loadL1normalL2stream(frontierInitialSize);
-        unsigned level = 0;
+        u32 currQueueSize = loadL1normalL2stream(frontierInitialSize);
+        u32 level = 0;
         while (currQueueSize != 0)
         {
             #ifdef PROFILING
-            unsigned noReal;
-            unsigned relaxedCount = 0;
+            u32 noReal;
+            u32 relaxedCount = 0;
             #endif
             while (currQueueSize != 0)
             {
@@ -2148,23 +2148,23 @@ namespace BellmanFordKernels
                     ++performance->noLevels;
                 }
                 #endif
-                for (unsigned i = warpID; i < currQueueSize; i += noWarps)
+                for (u32 i = warpID; i < currQueueSize; i += noWarps)
                 {
-                    unsigned virtualID = loadL1normalL2stream(frontier + i);
-                    unsigned realID = loadL1normalL2stream(virtualToReal + virtualID);
-                    unsigned distance = __ldcg(distancesNext + realID);
+                    u32 virtualID = loadL1normalL2stream(frontier + i);
+                    u32 realID = loadL1normalL2stream(virtualToReal + virtualID);
+                    u32 distance = __ldcg(distancesNext + realID);
 
-                    unsigned s = loadL1normalL2stream(virtualRowPtrs + virtualID);
-                    unsigned e = loadL1normalL2stream(virtualRowPtrs + virtualID + 1);
+                    u32 s = loadL1normalL2stream(virtualRowPtrs + virtualID);
+                    u32 e = loadL1normalL2stream(virtualRowPtrs + virtualID + 1);
                     
-                    for (unsigned ptr = s + laneID; ptr < e; ptr += virtualWarpSize)
+                    for (u32 ptr = s + laneID; ptr < e; ptr += virtualWarpSize)
                     {
                         #ifdef PROFILING
                         ++relaxedCount;
                         #endif
                         u32x2 nonzero = nonzeros[ptr];
-                        unsigned newDistance = distance + nonzero.y;
-                        unsigned oldDistance = __ldcg(distancesNext + nonzero.x);
+                        u32 newDistance = distance + nonzero.y;
+                        u32 oldDistance = __ldcg(distancesNext + nonzero.x);
                         if (newDistance < oldDistance)
                         {
                             atomicMin(distancesNext + nonzero.x, newDistance);
@@ -2189,21 +2189,21 @@ namespace BellmanFordKernels
                 #ifdef PROFILING
                 noReal = 0;
                 #endif
-                for (unsigned i = threadID; i < n; i += noThreads)
+                for (u32 i = threadID; i < n; i += noThreads)
                 {
-                    unsigned word = settled[i >> 5];
+                    u32 word = settled[i >> 5];
 
-                    unsigned distanceCurr = loadL1bypassL2stream(distances + i);
-                    unsigned distanceNext = __ldcg(distancesNext + i);
+                    u32 distanceCurr = loadL1bypassL2stream(distances + i);
+                    u32 distanceNext = __ldcg(distancesNext + i);
                     if (distanceCurr != distanceNext && distanceNext <= delta)
                     {
                         word |= (1u << laneID);
 
                         storeL1bypassL2stream(distances + i, distanceNext);
 
-                        unsigned start = loadL1bypassL2stream(realPtrs + i);
-                        unsigned end = loadL1bypassL2stream(realPtrs + i + 1);
-                        unsigned scan = end - start;
+                        u32 start = loadL1bypassL2stream(realPtrs + i);
+                        u32 end = loadL1bypassL2stream(realPtrs + i + 1);
+                        u32 scan = end - start;
                         if (scan)
                         {
                             #ifdef PROFILING
@@ -2211,25 +2211,25 @@ namespace BellmanFordKernels
                             #endif
 
                             auto coalesced = coalesced_threads();
-                            for (unsigned stride = 1; stride < coalesced.size(); stride <<= 1)
+                            for (u32 stride = 1; stride < coalesced.size(); stride <<= 1)
                             {
-                                unsigned from = coalesced.shfl_up(scan, stride);
+                                u32 from = coalesced.shfl_up(scan, stride);
                                 if (coalesced.thread_rank() >= stride) scan += from;
                             }
-                            unsigned base = 0;
+                            u32 base = 0;
                             if (coalesced.thread_rank() == coalesced.size() - 1)
                             {
                                 base = atomicAdd(frontierNextSize, scan);
                             }
                             base = coalesced.shfl(base, coalesced.size() - 1);
-                            for (unsigned vid = start; vid < end; ++vid)
+                            for (u32 vid = start; vid < end; ++vid)
                             {
                                 __stcg(frontier + base + --scan, vid);
                             }
                         }
                     }
                     auto coalesced = coalesced_threads();
-                    word = reduce(coalesced, word, bit_or<unsigned>());
+                    word = reduce(coalesced, word, bit_or<u32>());
                     if (warp.thread_rank() == 0)
                     {
                         settled[i >> 5] = word;
@@ -2242,7 +2242,7 @@ namespace BellmanFordKernels
                 #ifdef PROFILING
                 if (currQueueSize != 0)
                 {
-                    noReal = reduce(warp, noReal, plus<unsigned>());
+                    noReal = reduce(warp, noReal, plus<u32>());
                     if (warp.thread_rank() == 0) atomicAdd(performance->numRealFrontiers + performance->noLevels, noReal);
                 }
                 #endif
@@ -2258,15 +2258,15 @@ namespace BellmanFordKernels
 
             grid.sync();
 
-            for (unsigned i = threadID; i < n; i += noThreads)
+            for (u32 i = threadID; i < n; i += noThreads)
             {
-                unsigned distanceCurr = loadL1bypassL2stream(distances + i);
-                unsigned distanceNext = __ldcg(distancesNext + i);
+                u32 distanceCurr = loadL1bypassL2stream(distances + i);
+                u32 distanceNext = __ldcg(distancesNext + i);
                 if (distanceCurr != distanceNext)
                 {
                     auto coalesced = coalesced_threads();
-                    unsigned hashed = hash(i, level);
-                    unsigned slotid = (((reduce(coalesced, hashed, bit_xor<unsigned>()) + coalesced.thread_rank())) & (MAX_QUEUE_SIZE - 1));
+                    u32 hashed = hash(i, level);
+                    u32 slotid = (((reduce(coalesced, hashed, bit_xor<u32>()) + coalesced.thread_rank())) & (MAX_QUEUE_SIZE - 1));
                     u32x2 slot = topkQueue[slotid];
                     if (distanceNext < slot.x)
                     {
@@ -2278,7 +2278,7 @@ namespace BellmanFordKernels
             grid.sync();
 
             delta = 0;
-            for (unsigned i = threadID; i < MAX_QUEUE_SIZE; i += noThreads)
+            for (u32 i = threadID; i < MAX_QUEUE_SIZE; i += noThreads)
             {
                 u32x2 slot = topkQueue[i];
                 if (slot.y != UNSIGNED_MAX)
@@ -2287,7 +2287,7 @@ namespace BellmanFordKernels
                     delta = slot.x > delta ? slot.x : delta;
                 }
             }
-            delta = reduce(warp, delta, greater<unsigned>());
+            delta = reduce(warp, delta, greater<u32>());
             if (warp.thread_rank() == 0) atomicMax(deltaPtr, delta);
 
             grid.sync();
@@ -2297,21 +2297,21 @@ namespace BellmanFordKernels
             #ifdef PROFILING
             noReal = 0;
             #endif
-            for (unsigned i = threadID; i < n; i += noThreads)
+            for (u32 i = threadID; i < n; i += noThreads)
             {
-                unsigned word = settled[i >> 5];
+                u32 word = settled[i >> 5];
 
-                unsigned distanceCurr = loadL1bypassL2stream(distances + i);
-                unsigned distanceNext = __ldcg(distancesNext + i);
+                u32 distanceCurr = loadL1bypassL2stream(distances + i);
+                u32 distanceNext = __ldcg(distancesNext + i);
                 if (distanceCurr != distanceNext && distanceNext <= delta)
                 {
                     word |= (1u << laneID);
 
                     storeL1bypassL2stream(distances + i, distanceNext);
 
-                    unsigned start = loadL1bypassL2stream(realPtrs + i);
-                    unsigned end = loadL1bypassL2stream(realPtrs + i + 1);
-                    unsigned scan = end - start;
+                    u32 start = loadL1bypassL2stream(realPtrs + i);
+                    u32 end = loadL1bypassL2stream(realPtrs + i + 1);
+                    u32 scan = end - start;
                     if (scan)
                     {
                         #ifdef PROFILING
@@ -2319,25 +2319,25 @@ namespace BellmanFordKernels
                         #endif
 
                         auto coalesced = coalesced_threads();
-                        for (unsigned stride = 1; stride < coalesced.size(); stride <<= 1)
+                        for (u32 stride = 1; stride < coalesced.size(); stride <<= 1)
                         {
-                            unsigned from = coalesced.shfl_up(scan, stride);
+                            u32 from = coalesced.shfl_up(scan, stride);
                             if (coalesced.thread_rank() >= stride) scan += from;
                         }
-                        unsigned base = 0;
+                        u32 base = 0;
                         if (coalesced.thread_rank() == coalesced.size() - 1)
                         {
                             base = atomicAdd(frontierNextSize, scan);
                         }
                         base = coalesced.shfl(base, coalesced.size() - 1);
-                        for (unsigned vid = start; vid < end; ++vid)
+                        for (u32 vid = start; vid < end; ++vid)
                         {
                             __stcg(frontier + base + --scan, vid);
                         }
                     }
                 }
                 auto coalesced = coalesced_threads();
-                word = reduce(coalesced, word, bit_or<unsigned>());
+                word = reduce(coalesced, word, bit_or<u32>());
                 if (warp.thread_rank() == 0)
                 {
                     settled[i >> 5] = word;
@@ -2348,7 +2348,7 @@ namespace BellmanFordKernels
             #ifdef PROFILING
             if (currQueueSize != 0)
             {
-                noReal = reduce(warp, noReal, plus<unsigned>());
+                noReal = reduce(warp, noReal, plus<u32>());
                 if (warp.thread_rank() == 0) atomicAdd(performance->numRealFrontiers + performance->noLevels, noReal);
             }
             #endif
@@ -2363,44 +2363,44 @@ namespace BellmanFordKernels
         #endif
     }
 
-    __global__ void psteppingV2Switching(   const unsigned* const __restrict__ nPtr,
-                                            const unsigned* const __restrict__ virtualRowPtrs,
+    __global__ void psteppingV2Switching(   const u32* const __restrict__ nPtr,
+                                            const u32* const __restrict__ virtualRowPtrs,
                                             const u32x2* const __restrict__ nonzeros,
-                                            const unsigned* const __restrict__ virtualToReal,
-                                            const unsigned* const __restrict__ realPtrs,
-                                            const unsigned* const __restrict__ cscColPtrs,
+                                            const u32* const __restrict__ virtualToReal,
+                                            const u32* const __restrict__ realPtrs,
+                                            const u32* const __restrict__ cscColPtrs,
                                             const u32x2* const __restrict__ cscNonzeros,
-                                            unsigned* const __restrict__ distances,
-                                            unsigned* const __restrict__ distancesNext,
+                                            u32* const __restrict__ distances,
+                                            u32* const __restrict__ distancesNext,
                                             u32x2* const __restrict__ topkQueue,
-                                            unsigned* const __restrict__ frontier,
-                                            unsigned* const __restrict__ frontierInitialSize,
-                                            unsigned* const __restrict__ frontierNextSize,
-                                            unsigned* const __restrict__ deltaPtr,
-                                            unsigned* const __restrict__ noSettledPtr,
-                                            unsigned* const __restrict__ pullCont,
+                                            u32* const __restrict__ frontier,
+                                            u32* const __restrict__ frontierInitialSize,
+                                            u32* const __restrict__ frontierNextSize,
+                                            u32* const __restrict__ deltaPtr,
+                                            u32* const __restrict__ noSettledPtr,
+                                            u32* const __restrict__ pullCont,
                                             BellmanFordPerformance* const __restrict__ performance)
     {
         auto warp = coalesced_threads();
         auto grid = this_grid();
-        const unsigned threadID = blockIdx.x * blockDim.x + threadIdx.x;
-        const unsigned noThreads = gridDim.x * blockDim.x;
+        const u32 threadID = blockIdx.x * blockDim.x + threadIdx.x;
+        const u32 noThreads = gridDim.x * blockDim.x;
 
-        const unsigned virtualWarpSize = WARP_SIZE;
-        const unsigned noWarps = noThreads / virtualWarpSize;
-        const unsigned warpID = threadID / virtualWarpSize;
-        const unsigned laneID = threadID % virtualWarpSize;
+        const u32 virtualWarpSize = WARP_SIZE;
+        const u32 noWarps = noThreads / virtualWarpSize;
+        const u32 warpID = threadID / virtualWarpSize;
+        const u32 laneID = threadID % virtualWarpSize;
 
-        unsigned n = *nPtr;
-        unsigned delta = UNSIGNED_MAX;
-        unsigned settleBoundary = 0;
+        u32 n = *nPtr;
+        u32 delta = UNSIGNED_MAX;
+        u32 settleBoundary = 0;
         bool locked = false;
         bool first = false;
         bool PULL = false;
         u8 changed = 0;
 
-        unsigned currQueueSize = loadL1normalL2stream(frontierInitialSize);
-        unsigned level = 0;
+        u32 currQueueSize = loadL1normalL2stream(frontierInitialSize);
+        u32 level = 0;
         while (currQueueSize != 0)
         {
             #ifdef PROFILING
@@ -2410,28 +2410,28 @@ namespace BellmanFordKernels
                 performance->numFrontiers[performance->noLevels] = currQueueSize;
                 ++performance->noLevels;
             }
-            unsigned relaxedCount = 0;
-            unsigned skippedCount = 0;
+            u32 relaxedCount = 0;
+            u32 skippedCount = 0;
             #endif
             if (!PULL)
             {
-                for (unsigned i = warpID; i < currQueueSize; i += noWarps)
+                for (u32 i = warpID; i < currQueueSize; i += noWarps)
                 {
-                    unsigned virtualID = loadL1normalL2stream(frontier + i);
-                    unsigned realID = loadL1normalL2stream(virtualToReal + virtualID);
-                    unsigned distance = __ldcg(distancesNext + realID);
+                    u32 virtualID = loadL1normalL2stream(frontier + i);
+                    u32 realID = loadL1normalL2stream(virtualToReal + virtualID);
+                    u32 distance = __ldcg(distancesNext + realID);
 
-                    unsigned s = loadL1normalL2stream(virtualRowPtrs + virtualID);
-                    unsigned e = loadL1normalL2stream(virtualRowPtrs + virtualID + 1);
+                    u32 s = loadL1normalL2stream(virtualRowPtrs + virtualID);
+                    u32 e = loadL1normalL2stream(virtualRowPtrs + virtualID + 1);
                     
-                    for (unsigned ptr = s + laneID; ptr < e; ptr += virtualWarpSize)
+                    for (u32 ptr = s + laneID; ptr < e; ptr += virtualWarpSize)
                     {
                         #ifdef PROFILING
                         ++relaxedCount;
                         #endif
                         u32x2 nonzero = nonzeros[ptr];
-                        unsigned newDistance = distance + nonzero.y;
-                        unsigned oldDistance = __ldcg(distancesNext + nonzero.x);
+                        u32 newDistance = distance + nonzero.y;
+                        u32 oldDistance = __ldcg(distancesNext + nonzero.x);
                         if (newDistance < oldDistance)
                         {
                             atomicMin(distancesNext + nonzero.x, newDistance);
@@ -2442,22 +2442,22 @@ namespace BellmanFordKernels
             else
             {
                 changed = 0;
-                for (unsigned i = threadID; i < currQueueSize; i += noThreads)
+                for (u32 i = threadID; i < currQueueSize; i += noThreads)
                 {
-                    unsigned realID = loadL1normalL2stream(frontier + i);
-                    unsigned distance = __ldcg(distancesNext + realID);
+                    u32 realID = loadL1normalL2stream(frontier + i);
+                    u32 distance = __ldcg(distancesNext + realID);
 
-                    unsigned s = loadL1normalL2stream(cscColPtrs + realID);
-                    unsigned e = loadL1normalL2stream(cscColPtrs + realID + 1);
+                    u32 s = loadL1normalL2stream(cscColPtrs + realID);
+                    u32 e = loadL1normalL2stream(cscColPtrs + realID + 1);
                     
-                    unsigned updatedDistance = distance;
-                    for (unsigned ptr = s; ptr < e; ++ptr)
+                    u32 updatedDistance = distance;
+                    for (u32 ptr = s; ptr < e; ++ptr)
                     {
                         #ifdef PROFILING
                         ++relaxedCount;
                         #endif
                         u32x2 nonzero = cscNonzeros[ptr];
-                        unsigned newDistance = __ldcg(distancesNext + nonzero.x);
+                        u32 newDistance = __ldcg(distancesNext + nonzero.x);
                         if (newDistance != UNSIGNED_MAX)
                         {
                             newDistance += nonzero.y;
@@ -2494,10 +2494,10 @@ namespace BellmanFordKernels
             {
                 performance->lazyCost[performance->noLevels] = getTime();
             }
-            unsigned noReal = 0;
-            unsigned config;
+            u32 noReal = 0;
+            u32 config;
             #endif
-            unsigned noSettled = 0;
+            u32 noSettled = 0;
 
             if (!PULL)
             {
@@ -2508,15 +2508,15 @@ namespace BellmanFordKernels
                 }
                 grid.sync();
                 noSettled = 0;
-                for (unsigned i = threadID; i < n; i += noThreads)
+                for (u32 i = threadID; i < n; i += noThreads)
                 {
-                    unsigned distanceCurr = loadL1bypassL2stream(distances + i);
-                    unsigned distanceNext = __ldcg(distancesNext + i);
+                    u32 distanceCurr = loadL1bypassL2stream(distances + i);
+                    u32 distanceNext = __ldcg(distancesNext + i);
                     if (distanceCurr != distanceNext && distanceNext <= delta)
                     {
                         auto coalesced = coalesced_threads();
-                        unsigned hashed = hash(i, level);
-                        unsigned slotid = (((reduce(coalesced, hashed, bit_xor<unsigned>()) + coalesced.thread_rank())) & (MAX_QUEUE_SIZE - 1));
+                        u32 hashed = hash(i, level);
+                        u32 slotid = (((reduce(coalesced, hashed, bit_xor<u32>()) + coalesced.thread_rank())) & (MAX_QUEUE_SIZE - 1));
                         u32x2 slot = topkQueue[slotid];
                         if (distanceNext < slot.x)
                         {
@@ -2529,7 +2529,7 @@ namespace BellmanFordKernels
                     }
                 }
 
-                noSettled = reduce(warp, noSettled, plus<unsigned>());
+                noSettled = reduce(warp, noSettled, plus<u32>());
                 if (warp.thread_rank() == 0)
                 {
                     atomicAdd(noSettledPtr, noSettled);
@@ -2552,8 +2552,8 @@ namespace BellmanFordKernels
                 config = 0;
                 #endif
 
-                unsigned sum = 0;
-                for (unsigned i = threadID; i < MAX_QUEUE_SIZE; i += noThreads)
+                u32 sum = 0;
+                for (u32 i = threadID; i < MAX_QUEUE_SIZE; i += noThreads)
                 {
                     u32x2 slot = topkQueue[i];
                     if (slot.y != UNSIGNED_MAX)
@@ -2562,9 +2562,9 @@ namespace BellmanFordKernels
                         topkQueue[i] = {UNSIGNED_MAX, UNSIGNED_MAX};
                         storeL1bypassL2stream(distances + slot.y, slot.x);
 
-                        unsigned start = loadL1bypassL2stream(realPtrs + slot.y);
-                        unsigned end = loadL1bypassL2stream(realPtrs + slot.y + 1);
-                        unsigned scan = end - start;
+                        u32 start = loadL1bypassL2stream(realPtrs + slot.y);
+                        u32 end = loadL1bypassL2stream(realPtrs + slot.y + 1);
+                        u32 scan = end - start;
                         if (scan) // sink issue
                         {
                             #ifdef PROFILING
@@ -2572,18 +2572,18 @@ namespace BellmanFordKernels
                             #endif
 
                             auto coalesced = coalesced_threads();
-                            for (unsigned stride = 1; stride < coalesced.size(); stride <<= 1)
+                            for (u32 stride = 1; stride < coalesced.size(); stride <<= 1)
                             {
-                                unsigned from = coalesced.shfl_up(scan, stride);
+                                u32 from = coalesced.shfl_up(scan, stride);
                                 if (coalesced.thread_rank() >= stride) scan += from;
                             }
-                            unsigned base = 0;
+                            u32 base = 0;
                             if (coalesced.thread_rank() == coalesced.size() - 1)
                             {
                                 base = atomicAdd(frontierNextSize, scan);
                             }
                             base = coalesced.shfl(base, coalesced.size() - 1);
-                            for (unsigned vid = start; vid < end; ++vid)
+                            for (u32 vid = start; vid < end; ++vid)
                             {
                                 __stcg(frontier + base + --scan, vid);
                             }
@@ -2592,7 +2592,7 @@ namespace BellmanFordKernels
                 }
                 if (!locked)
                 {
-                    sum = reduce(warp, sum, plus<unsigned>());
+                    sum = reduce(warp, sum, plus<u32>());
                     if (warp.thread_rank() == 0) atomicAdd(deltaPtr, sum);
                     grid.sync();
                     delta = ((*deltaPtr) / MAX_QUEUE_SIZE);
@@ -2612,9 +2612,9 @@ namespace BellmanFordKernels
                 }
                 else if (first)
                 {
-                    for (unsigned i = threadID; i < n; i += noThreads)
+                    for (u32 i = threadID; i < n; i += noThreads)
                     {
-                        unsigned distanceNext = __ldcg(distancesNext + i);
+                        u32 distanceNext = __ldcg(distancesNext + i);
                         if (distanceNext > settleBoundary)
                         {
                             #ifdef PROFILING
@@ -2622,7 +2622,7 @@ namespace BellmanFordKernels
                             #endif
 
                             auto coalesced = coalesced_threads();
-                            unsigned base = 0;
+                            u32 base = 0;
                             if (coalesced.thread_rank() == coalesced.size() - 1)
                             {
                                 base = atomicAdd(frontierNextSize, coalesced.size());
@@ -2635,9 +2635,9 @@ namespace BellmanFordKernels
                 else
                 {
                     if (threadID == 0) __stcg(frontierNextSize, 0);
-                    for (unsigned i = threadID; i < n; i += noThreads)
+                    for (u32 i = threadID; i < n; i += noThreads)
                     {
-                        unsigned distanceNext = __ldcg(distancesNext + i);
+                        u32 distanceNext = __ldcg(distancesNext + i);
                         if (distanceNext > settleBoundary)
                         {
                             storeL1bypassL2stream(distances + i, distanceNext);
@@ -2666,7 +2666,7 @@ namespace BellmanFordKernels
                 first = false;
             }
             #ifdef PROFILING
-            noReal = reduce(warp, noReal, plus<unsigned>());
+            noReal = reduce(warp, noReal, plus<u32>());
             if (threadID == 0)
             {
                 performance->numSettled[performance->noLevels - 1] = noSettled;
@@ -2688,36 +2688,36 @@ namespace BellmanFordKernels
         #endif
     }
 
-    __global__ void psteppingV2QueueSizeAdjustment( const unsigned* const __restrict__ nPtr,
-                                                    const unsigned* const __restrict__ virtualRowPtrs,
+    __global__ void psteppingV2QueueSizeAdjustment( const u32* const __restrict__ nPtr,
+                                                    const u32* const __restrict__ virtualRowPtrs,
                                                     const u32x2* const __restrict__ nonzeros,
-                                                    const unsigned* const __restrict__ virtualToReal,
-                                                    const unsigned* const __restrict__ realPtrs,
-                                                    unsigned* const __restrict__ distances,
-                                                    unsigned* const __restrict__ distancesNext,
+                                                    const u32* const __restrict__ virtualToReal,
+                                                    const u32* const __restrict__ realPtrs,
+                                                    u32* const __restrict__ distances,
+                                                    u32* const __restrict__ distancesNext,
                                                     u32x2* const __restrict__ topkQueue,
-                                                    unsigned* const __restrict__ frontier,
-                                                    unsigned* const __restrict__ frontierInitialSize,
-                                                    unsigned* const __restrict__ frontierNextSize,
-                                                    unsigned* const __restrict__ activeSizePtr,
+                                                    u32* const __restrict__ frontier,
+                                                    u32* const __restrict__ frontierInitialSize,
+                                                    u32* const __restrict__ frontierNextSize,
+                                                    u32* const __restrict__ activeSizePtr,
                                                     BellmanFordPerformance* const __restrict__ performance)
     {
         auto warp = coalesced_threads();
         auto grid = this_grid();
-        const unsigned threadID = blockIdx.x * blockDim.x + threadIdx.x;
-        const unsigned noThreads = gridDim.x * blockDim.x;
+        const u32 threadID = blockIdx.x * blockDim.x + threadIdx.x;
+        const u32 noThreads = gridDim.x * blockDim.x;
 
-        const unsigned virtualWarpSize = WARP_SIZE;
-        const unsigned noWarps = noThreads / virtualWarpSize;
-        const unsigned warpID = threadID / virtualWarpSize;
-        const unsigned laneID = threadID % virtualWarpSize;
+        const u32 virtualWarpSize = WARP_SIZE;
+        const u32 noWarps = noThreads / virtualWarpSize;
+        const u32 warpID = threadID / virtualWarpSize;
+        const u32 laneID = threadID % virtualWarpSize;
 
-        unsigned n = *nPtr;
-        unsigned maxQueueSizeDyn = UNSIGNED_MAX;
+        u32 n = *nPtr;
+        u32 maxQueueSizeDyn = UNSIGNED_MAX;
         if (threadID == 0) performance->config[0] = 2;
 
-        unsigned currQueueSize = loadL1normalL2stream(frontierInitialSize);
-        unsigned level = 0;
+        u32 currQueueSize = loadL1normalL2stream(frontierInitialSize);
+        u32 level = 0;
         while (currQueueSize != 0)
         {
             #ifdef PROFILING
@@ -2727,26 +2727,26 @@ namespace BellmanFordKernels
                 performance->numFrontiers[performance->noLevels] = currQueueSize;
                 ++performance->noLevels;
             }
-            unsigned relaxedCount = 0;
-            unsigned skippedCount = 0;
+            u32 relaxedCount = 0;
+            u32 skippedCount = 0;
             #endif
-            for (unsigned i = warpID; i < currQueueSize; i += noWarps)
+            for (u32 i = warpID; i < currQueueSize; i += noWarps)
             {
-                unsigned virtualID = loadL1normalL2stream(frontier + i);
-                unsigned realID = loadL1normalL2stream(virtualToReal + virtualID);
-                unsigned distance = __ldcg(distancesNext + realID);
+                u32 virtualID = loadL1normalL2stream(frontier + i);
+                u32 realID = loadL1normalL2stream(virtualToReal + virtualID);
+                u32 distance = __ldcg(distancesNext + realID);
 
-                unsigned s = loadL1normalL2stream(virtualRowPtrs + virtualID);
-                unsigned e = loadL1normalL2stream(virtualRowPtrs + virtualID + 1);
+                u32 s = loadL1normalL2stream(virtualRowPtrs + virtualID);
+                u32 e = loadL1normalL2stream(virtualRowPtrs + virtualID + 1);
                 
-                for (unsigned ptr = s + laneID; ptr < e; ptr += virtualWarpSize)
+                for (u32 ptr = s + laneID; ptr < e; ptr += virtualWarpSize)
                 {
                     #ifdef PROFILING
                     ++relaxedCount;
                     #endif
                     u32x2 nonzero = nonzeros[ptr];
-                    unsigned newDistance = distance + nonzero.y;
-                    unsigned oldDistance = __ldcg(distancesNext + nonzero.x);
+                    u32 newDistance = distance + nonzero.y;
+                    u32 oldDistance = __ldcg(distancesNext + nonzero.x);
                     if (newDistance < oldDistance)
                     {
                     	atomicMin(distancesNext + nonzero.x, newDistance);
@@ -2770,27 +2770,27 @@ namespace BellmanFordKernels
             {
                 performance->lazyCost[performance->noLevels] = getTime();
             }
-            unsigned noReal = 0;
-            unsigned config;
+            u32 noReal = 0;
+            u32 config;
             #endif
 
-            unsigned activeSize = 0;
+            u32 activeSize = 0;
             if (maxQueueSizeDyn != UNSIGNED_MAX)
             {
                 #ifdef PROFILING
                 config = 0;
                 #endif
 
-                for (unsigned i = threadID; i < n; i += noThreads)
+                for (u32 i = threadID; i < n; i += noThreads)
                 {
-                    unsigned distanceCurr = loadL1bypassL2stream(distances + i);
-                    unsigned distanceNext = __ldcg(distancesNext + i);
+                    u32 distanceCurr = loadL1bypassL2stream(distances + i);
+                    u32 distanceNext = __ldcg(distancesNext + i);
                     if (distanceCurr != distanceNext)
                     {
                         ++activeSize;
                         auto coalesced = coalesced_threads();
-                        unsigned hashed = hash(i, level);
-                        unsigned slotid = (((reduce(coalesced, hashed, bit_xor<unsigned>()) + coalesced.thread_rank())) % maxQueueSizeDyn);
+                        u32 hashed = hash(i, level);
+                        u32 slotid = (((reduce(coalesced, hashed, bit_xor<u32>()) + coalesced.thread_rank())) % maxQueueSizeDyn);
                         u32x2 slot = topkQueue[slotid];
                         if (distanceNext < slot.x)
                         {
@@ -2801,7 +2801,7 @@ namespace BellmanFordKernels
 
                 grid.sync();
 
-                for (unsigned i = threadID; i < maxQueueSizeDyn; i += noThreads)
+                for (u32 i = threadID; i < maxQueueSizeDyn; i += noThreads)
                 {
                     u32x2 slot = topkQueue[i];
                     if (slot.y != UNSIGNED_MAX)
@@ -2809,9 +2809,9 @@ namespace BellmanFordKernels
                         topkQueue[i] = {UNSIGNED_MAX, UNSIGNED_MAX};
                         storeL1bypassL2stream(distances + slot.y, slot.x);
 
-                        unsigned start = loadL1bypassL2stream(realPtrs + slot.y);
-                        unsigned end = loadL1bypassL2stream(realPtrs + slot.y + 1);
-                        unsigned scan = end - start;
+                        u32 start = loadL1bypassL2stream(realPtrs + slot.y);
+                        u32 end = loadL1bypassL2stream(realPtrs + slot.y + 1);
+                        u32 scan = end - start;
                         if (scan)
                         {
                             #ifdef PROFILING
@@ -2819,18 +2819,18 @@ namespace BellmanFordKernels
                             #endif
 
                             auto coalesced = coalesced_threads();
-                            for (unsigned stride = 1; stride < coalesced.size(); stride <<= 1)
+                            for (u32 stride = 1; stride < coalesced.size(); stride <<= 1)
                             {
-                                unsigned from = coalesced.shfl_up(scan, stride);
+                                u32 from = coalesced.shfl_up(scan, stride);
                                 if (coalesced.thread_rank() >= stride) scan += from;
                             }
-                            unsigned base = 0;
+                            u32 base = 0;
                             if (coalesced.thread_rank() == coalesced.size() - 1)
                             {
                                 base = atomicAdd(frontierNextSize, scan);
                             }
                             base = coalesced.shfl(base, coalesced.size() - 1);
-                            for (unsigned vid = start; vid < end; ++vid)
+                            for (u32 vid = start; vid < end; ++vid)
                             {
                                 __stcg(frontier + base + --scan, vid);
                             }
@@ -2844,19 +2844,19 @@ namespace BellmanFordKernels
                 config = 2;
                 #endif
 
-                for (unsigned i = threadID; i < n; i += noThreads)
+                for (u32 i = threadID; i < n; i += noThreads)
                 {
-                    unsigned distanceCurr = loadL1bypassL2stream(distances + i);
-                    unsigned distanceNext = __ldcg(distancesNext + i);
+                    u32 distanceCurr = loadL1bypassL2stream(distances + i);
+                    u32 distanceNext = __ldcg(distancesNext + i);
                     if (distanceCurr != distanceNext)
                     {
                         ++activeSize;
 
                         storeL1bypassL2stream(distances + i, distanceNext);
 
-                        unsigned start = loadL1bypassL2stream(realPtrs + i);
-                        unsigned end = loadL1bypassL2stream(realPtrs + i + 1);
-                        unsigned scan = end - start;
+                        u32 start = loadL1bypassL2stream(realPtrs + i);
+                        u32 end = loadL1bypassL2stream(realPtrs + i + 1);
+                        u32 scan = end - start;
                         if (scan)
                         {
                             #ifdef PROFILING
@@ -2864,18 +2864,18 @@ namespace BellmanFordKernels
                             #endif
 
                             auto coalesced = coalesced_threads();
-                            for (unsigned stride = 1; stride < coalesced.size(); stride <<= 1)
+                            for (u32 stride = 1; stride < coalesced.size(); stride <<= 1)
                             {
-                                unsigned from = coalesced.shfl_up(scan, stride);
+                                u32 from = coalesced.shfl_up(scan, stride);
                                 if (coalesced.thread_rank() >= stride) scan += from;
                             }
-                            unsigned base = 0;
+                            u32 base = 0;
                             if (coalesced.thread_rank() == coalesced.size() - 1)
                             {
                                 base = atomicAdd(frontierNextSize, scan);
                             }
                             base = coalesced.shfl(base, coalesced.size() - 1);
-                            for (unsigned vid = start; vid < end; ++vid)
+                            for (u32 vid = start; vid < end; ++vid)
                             {
                                 __stcg(frontier + base + --scan, vid);
                             }
@@ -2884,7 +2884,7 @@ namespace BellmanFordKernels
                 }
             }
 
-            activeSize = reduce(warp, activeSize, plus<unsigned>());
+            activeSize = reduce(warp, activeSize, plus<u32>());
             if (warp.thread_rank() == 0)
             {
                 atomicAdd(activeSizePtr, activeSize);
@@ -2900,14 +2900,14 @@ namespace BellmanFordKernels
             else
             {
                 maxQueueSizeDyn = MAX_QUEUE_SIZE;
-                unsigned newQueueSize = activeSize / MAX_FACTOR;
+                u32 newQueueSize = activeSize / MAX_FACTOR;
                 maxQueueSizeDyn = newQueueSize > maxQueueSizeDyn ? newQueueSize : maxQueueSizeDyn;
                 maxQueueSizeDyn = maxQueueSizeDyn > ALLOCATION_SIZE ? ALLOCATION_SIZE : maxQueueSizeDyn;
             }
             grid.sync();
             currQueueSize = loadL1normalL2stream(frontierNextSize);
             #ifdef PROFILING
-            noReal = reduce(warp, noReal, plus<unsigned>());
+            noReal = reduce(warp, noReal, plus<u32>());
             if (warp.thread_rank() == 0) atomicAdd(performance->numRealFrontiers + performance->noLevels, noReal);
             if (threadID == 0) performance->config[performance->noLevels] = config;
             #endif
@@ -2922,32 +2922,32 @@ namespace BellmanFordKernels
         #endif
     }
 
-    __global__ void integerBellmanFordFilteredLazyVirtualNotCoherent(   const unsigned* const __restrict__ nPtr,
-                                                                        const unsigned* const __restrict__ virtualRowPtrs,
+    __global__ void integerBellmanFordFilteredLazyVirtualNotCoherent(   const u32* const __restrict__ nPtr,
+                                                                        const u32* const __restrict__ virtualRowPtrs,
                                                                         const u32x2* const __restrict__ nonzeros,
-                                                                        const unsigned* const __restrict__ virtualToReal,
-                                                                        const unsigned* const __restrict__ realPtrs,
-                                                                        unsigned* const __restrict__ distances,
-                                                                        unsigned* const __restrict__ distancesNext,
-                                                                        unsigned* const __restrict__ frontier,
-                                                                        unsigned* const __restrict__ frontierInitialSize,
-                                                                        unsigned* const __restrict__ frontierNextSize,
+                                                                        const u32* const __restrict__ virtualToReal,
+                                                                        const u32* const __restrict__ realPtrs,
+                                                                        u32* const __restrict__ distances,
+                                                                        u32* const __restrict__ distancesNext,
+                                                                        u32* const __restrict__ frontier,
+                                                                        u32* const __restrict__ frontierInitialSize,
+                                                                        u32* const __restrict__ frontierNextSize,
                                                                         BellmanFordPerformance* const __restrict__ performance)
     {
         auto grid = this_grid();
-        const unsigned threadID = blockIdx.x * blockDim.x + threadIdx.x;
-        const unsigned noThreads = gridDim.x * blockDim.x;
+        const u32 threadID = blockIdx.x * blockDim.x + threadIdx.x;
+        const u32 noThreads = gridDim.x * blockDim.x;
 
-        const unsigned virtualWarpSize = WARP_SIZE;
-        const unsigned noWarps = noThreads / virtualWarpSize;
-        const unsigned warpID = threadID / virtualWarpSize;
-        const unsigned laneID = threadID % virtualWarpSize;
+        const u32 virtualWarpSize = WARP_SIZE;
+        const u32 noWarps = noThreads / virtualWarpSize;
+        const u32 warpID = threadID / virtualWarpSize;
+        const u32 laneID = threadID % virtualWarpSize;
 
-        unsigned n = *nPtr;
+        u32 n = *nPtr;
 
-        unsigned currQueueSize = *frontierInitialSize;
+        u32 currQueueSize = *frontierInitialSize;
         #ifdef PROFILING
-        unsigned level = 0;
+        u32 level = 0;
         #endif
         while (currQueueSize != 0)
         {
@@ -2958,23 +2958,23 @@ namespace BellmanFordKernels
                 performance->numFrontiers[performance->noLevels] = currQueueSize;
                 ++performance->noLevels;
             }
-            unsigned relaxedCount = 0;
+            u32 relaxedCount = 0;
             #endif
-            for (unsigned i = warpID; i < currQueueSize; i += noWarps)
+            for (u32 i = warpID; i < currQueueSize; i += noWarps)
             {
-                unsigned uVirtual = frontier[i];
-                unsigned uReal = virtualToReal[uVirtual];
-                unsigned distanceU = distances[uReal];
-                unsigned s = virtualRowPtrs[uVirtual];
-                unsigned e = virtualRowPtrs[uVirtual + 1];
-                for (unsigned ptr = s + laneID; ptr < e; ptr += virtualWarpSize)
+                u32 uVirtual = frontier[i];
+                u32 uReal = virtualToReal[uVirtual];
+                u32 distanceU = distances[uReal];
+                u32 s = virtualRowPtrs[uVirtual];
+                u32 e = virtualRowPtrs[uVirtual + 1];
+                for (u32 ptr = s + laneID; ptr < e; ptr += virtualWarpSize)
                 {
                     #ifdef PROFILING
                     ++relaxedCount;
                     #endif
                     u32x2 nonzero = nonzeros[ptr];
-                    unsigned newDistance = distanceU + nonzero.y;
-                    unsigned oldDistance = distances[nonzero.x];
+                    u32 newDistance = distanceU + nonzero.y;
+                    u32 oldDistance = distances[nonzero.x];
                     if (newDistance < oldDistance)
                     {
                         atomicMin(distancesNext + nonzero.x, newDistance);
@@ -2995,38 +2995,38 @@ namespace BellmanFordKernels
                 performance->lazyCost[performance->noLevels] = getTime();
             }
             #endif
-            for (unsigned i = threadID; i < n; i += noThreads)
+            for (u32 i = threadID; i < n; i += noThreads)
             {
-                unsigned distanceCurr = distances[i];
-                unsigned distanceNext = distancesNext[i];
+                u32 distanceCurr = distances[i];
+                u32 distanceNext = distancesNext[i];
                 if (distanceCurr != distanceNext)
                 {
                     distances[i] = distanceNext;
 
-                    unsigned start = realPtrs[i];
-                    unsigned end = realPtrs[i + 1];
-                    unsigned scan = end - start;
+                    u32 start = realPtrs[i];
+                    u32 end = realPtrs[i + 1];
+                    u32 scan = end - start;
                     if (scan)
                     {
                         auto coalesced = coalesced_threads();
 
-                        for (unsigned stride = 1; stride < coalesced.size(); stride <<= 1)
+                        for (u32 stride = 1; stride < coalesced.size(); stride <<= 1)
                         {
-                            unsigned from = coalesced.shfl_up(scan, stride);
+                            u32 from = coalesced.shfl_up(scan, stride);
                             if (coalesced.thread_rank() >= stride)
                             {
                                 scan += from;
                             }
                         }
                         
-                        unsigned base = 0;
+                        u32 base = 0;
                         if (coalesced.thread_rank() == coalesced.size() - 1)
                         {
                             base = atomicAdd(frontierNextSize, scan);
                         }
                         base = coalesced.shfl(base, coalesced.size() - 1);
                         
-                        for (unsigned vid = start; vid < end; ++vid)
+                        for (u32 vid = start; vid < end; ++vid)
                         {
                             frontier[base + --scan] = vid;
                         }
@@ -3048,36 +3048,36 @@ namespace BellmanFordKernels
         #endif
     }
 
-    __global__ void integerBellmanFordFilteredLazyVirtualHybridCoherent(const unsigned* const __restrict__ nPtr,
-                                                                        const unsigned* const __restrict__ virtualRowPtrs,
+    __global__ void integerBellmanFordFilteredLazyVirtualHybridCoherent(const u32* const __restrict__ nPtr,
+                                                                        const u32* const __restrict__ virtualRowPtrs,
                                                                         const u32x2* const __restrict__ nonzeros,
-                                                                        const unsigned* const __restrict__ virtualToReal,
-                                                                        const unsigned* const __restrict__ realPtrs,
-                                                                        unsigned* const __restrict__ distances,
-                                                                        unsigned* const __restrict__ distancesNext,
-                                                                        unsigned* const __restrict__ frontierCoherent,
-                                                                        unsigned* const __restrict__ frontierNotCoherent,
-                                                                        unsigned* const __restrict__ frontierInitialCoherentSize,
-                                                                        unsigned* const __restrict__ frontierInitialNotCoherentSize,
-                                                                        unsigned* const __restrict__ frontierNextCoherentSize,
-                                                                        unsigned* const __restrict__ frontierNextNotCoherentSize,
+                                                                        const u32* const __restrict__ virtualToReal,
+                                                                        const u32* const __restrict__ realPtrs,
+                                                                        u32* const __restrict__ distances,
+                                                                        u32* const __restrict__ distancesNext,
+                                                                        u32* const __restrict__ frontierCoherent,
+                                                                        u32* const __restrict__ frontierNotCoherent,
+                                                                        u32* const __restrict__ frontierInitialCoherentSize,
+                                                                        u32* const __restrict__ frontierInitialNotCoherentSize,
+                                                                        u32* const __restrict__ frontierNextCoherentSize,
+                                                                        u32* const __restrict__ frontierNextNotCoherentSize,
                                                                         BellmanFordPerformance* const __restrict__ performance)
     {
         auto grid = this_grid();
-        const unsigned threadID = blockIdx.x * blockDim.x + threadIdx.x;
-        const unsigned noThreads = gridDim.x * blockDim.x;
+        const u32 threadID = blockIdx.x * blockDim.x + threadIdx.x;
+        const u32 noThreads = gridDim.x * blockDim.x;
 
-        const unsigned virtualWarpSize = WARP_SIZE;
-        const unsigned noWarps = noThreads / virtualWarpSize;
-        const unsigned warpID = threadID / virtualWarpSize;
-        const unsigned laneID = threadID % virtualWarpSize;
+        const u32 virtualWarpSize = WARP_SIZE;
+        const u32 noWarps = noThreads / virtualWarpSize;
+        const u32 warpID = threadID / virtualWarpSize;
+        const u32 laneID = threadID % virtualWarpSize;
 
-        unsigned n = *nPtr;
+        u32 n = *nPtr;
 
-        unsigned coherentQueueSize = __ldcs(frontierInitialCoherentSize);
-        unsigned notCoherentQueueSize = __ldcs(frontierInitialNotCoherentSize);
+        u32 coherentQueueSize = __ldcs(frontierInitialCoherentSize);
+        u32 notCoherentQueueSize = __ldcs(frontierInitialNotCoherentSize);
         #ifdef PROFILING
-        unsigned level = 0;
+        u32 level = 0;
         #endif
         while ((coherentQueueSize != 0) || (notCoherentQueueSize != 0))
         {
@@ -3088,44 +3088,44 @@ namespace BellmanFordKernels
                 performance->numFrontiers[performance->noLevels] = (coherentQueueSize + notCoherentQueueSize);
                 ++performance->noLevels;
             }
-            unsigned relaxedCount = 0;
+            u32 relaxedCount = 0;
             #endif
-            for (unsigned i = warpID; i < notCoherentQueueSize; i += noWarps)
+            for (u32 i = warpID; i < notCoherentQueueSize; i += noWarps)
             {
-                unsigned uVirtual = frontierNotCoherent[i];
-                unsigned uReal = virtualToReal[uVirtual];
-                unsigned distanceU = distances[uReal]; // TEST: 3% - NORMAL: 5%
-                unsigned s = virtualRowPtrs[uVirtual];
-                unsigned e = virtualRowPtrs[uVirtual + 1];
-                for (unsigned ptr = s + laneID; ptr < e; ptr += virtualWarpSize)
+                u32 uVirtual = frontierNotCoherent[i];
+                u32 uReal = virtualToReal[uVirtual];
+                u32 distanceU = distances[uReal]; // TEST: 3% - NORMAL: 5%
+                u32 s = virtualRowPtrs[uVirtual];
+                u32 e = virtualRowPtrs[uVirtual + 1];
+                for (u32 ptr = s + laneID; ptr < e; ptr += virtualWarpSize)
                 {
                     #ifdef PROFILING
                     ++relaxedCount;
                     #endif
                     u32x2 nonzero = nonzeros[ptr]; // TEST: 5% - NORMAL: 8%
-                    unsigned newDistance = distanceU + nonzero.y;
-                    unsigned oldDistance = distances[nonzero.x]; // TEST: 8%
+                    u32 newDistance = distanceU + nonzero.y;
+                    u32 oldDistance = distances[nonzero.x]; // TEST: 8%
                     if (newDistance < oldDistance)
                     {
                         atomicMin(distancesNext + nonzero.x, newDistance);
                     }
                 }
             }
-            for (unsigned i = warpID; i < coherentQueueSize; i += noWarps)
+            for (u32 i = warpID; i < coherentQueueSize; i += noWarps)
             {
-                unsigned uVirtual = frontierCoherent[i];
-                unsigned uReal = virtualToReal[uVirtual];
-                unsigned distanceU = __ldcg(distancesNext + uReal); // TEST: 3% - NORMAL: 9.35%
-                unsigned s = virtualRowPtrs[uVirtual];
-                unsigned e = virtualRowPtrs[uVirtual + 1];
-                for (unsigned ptr = s + laneID; ptr < e; ptr += virtualWarpSize)
+                u32 uVirtual = frontierCoherent[i];
+                u32 uReal = virtualToReal[uVirtual];
+                u32 distanceU = __ldcg(distancesNext + uReal); // TEST: 3% - NORMAL: 9.35%
+                u32 s = virtualRowPtrs[uVirtual];
+                u32 e = virtualRowPtrs[uVirtual + 1];
+                for (u32 ptr = s + laneID; ptr < e; ptr += virtualWarpSize)
                 {
                     #ifdef PROFILING
                     ++relaxedCount;
                     #endif
                     u32x2 nonzero = nonzeros[ptr]; // TEST: 16% - NORMAL: 30%
-                    unsigned newDistance = distanceU + nonzero.y;
-                    unsigned oldDistance = __ldcg(distancesNext + nonzero.x); // TEST: 25%
+                    u32 newDistance = distanceU + nonzero.y;
+                    u32 oldDistance = __ldcg(distancesNext + nonzero.x); // TEST: 25%
                     if (newDistance < oldDistance)
                     {
                         atomicMin(distancesNext + nonzero.x, newDistance);
@@ -3147,43 +3147,43 @@ namespace BellmanFordKernels
                 performance->lazyCost[performance->noLevels] = getTime();
             }
             #endif
-            for (unsigned i = threadID; i < n; i += noThreads)
+            for (u32 i = threadID; i < n; i += noThreads)
             {
-                unsigned distanceCurr = __ldcg(distances + i);
-                unsigned distanceNext = __ldcg(distancesNext + i);
+                u32 distanceCurr = __ldcg(distances + i);
+                u32 distanceNext = __ldcg(distancesNext + i);
                 if (distanceCurr != distanceNext)
                 {
                     distances[i] = distanceNext;
 
-                    unsigned start = realPtrs[i];
+                    u32 start = realPtrs[i];
                     u8 coherent = (start >> 31);
-                    unsigned end = realPtrs[i + 1];
+                    u32 end = realPtrs[i + 1];
                     start &= (0x7FFFFFFF);
                     end &= (0x7FFFFFFF);
-                    unsigned scan = end - start;
+                    u32 scan = end - start;
                     if (scan)
                     {
                         if (coherent)
                         {
                             auto coalesced = coalesced_threads();
 
-                            for (unsigned stride = 1; stride < coalesced.size(); stride <<= 1)
+                            for (u32 stride = 1; stride < coalesced.size(); stride <<= 1)
                             {
-                                unsigned from = coalesced.shfl_up(scan, stride);
+                                u32 from = coalesced.shfl_up(scan, stride);
                                 if (coalesced.thread_rank() >= stride)
                                 {
                                     scan += from;
                                 }
                             }
                             
-                            unsigned base = 0;
+                            u32 base = 0;
                             if (coalesced.thread_rank() == coalesced.size() - 1)
                             {
                                 base = atomicAdd(frontierNextCoherentSize, scan);
                             }
                             base = coalesced.shfl(base, coalesced.size() - 1);
                             
-                            for (unsigned vid = start; vid < end; ++vid)
+                            for (u32 vid = start; vid < end; ++vid)
                             {
                                 frontierCoherent[base + --scan] = vid;
                             }
@@ -3192,23 +3192,23 @@ namespace BellmanFordKernels
                         {
                             auto coalesced = coalesced_threads();
 
-                            for (unsigned stride = 1; stride < coalesced.size(); stride <<= 1)
+                            for (u32 stride = 1; stride < coalesced.size(); stride <<= 1)
                             {
-                                unsigned from = coalesced.shfl_up(scan, stride);
+                                u32 from = coalesced.shfl_up(scan, stride);
                                 if (coalesced.thread_rank() >= stride)
                                 {
                                     scan += from;
                                 }
                             }
                             
-                            unsigned base = 0;
+                            u32 base = 0;
                             if (coalesced.thread_rank() == coalesced.size() - 1)
                             {
                                 base = atomicAdd(frontierNextNotCoherentSize, scan);
                             }
                             base = coalesced.shfl(base, coalesced.size() - 1);
                             
-                            for (unsigned vid = start; vid < end; ++vid)
+                            for (u32 vid = start; vid < end; ++vid)
                             {
                                 frontierNotCoherent[base + --scan] = vid;
                             }

@@ -12,6 +12,7 @@
 #include <stdexcept>
 #include <queue>
 #include <bit>
+#include "Decl.cuh"
 
 template <class T>
 class CSR
@@ -28,57 +29,57 @@ public:
 	void constructFromBinary(std::string filename);
     void saveToBinary(std::string filename);
 
-	[[nodiscard]] inline unsigned& getN() {return m_N;}
-	[[nodiscard]] inline unsigned& getNNZ() {return m_NNZ;}
-	[[nodiscard]] inline unsigned*& getRowPtrs() {return m_RowPtrs;}
-	[[nodiscard]] inline unsigned*& getCols() {return m_Cols;}
+	[[nodiscard]] inline u32& getN() {return m_N;}
+	[[nodiscard]] inline u32& getNNZ() {return m_NNZ;}
+	[[nodiscard]] inline u32*& getRowPtrs() {return m_RowPtrs;}
+	[[nodiscard]] inline u32*& getCols() {return m_Cols;}
     [[nodiscard]] inline T*& getVals() {return m_Vals;}
 
-	unsigned* outdegreeOrder(bool ascending = true);
-	unsigned* indegreeOrder(bool ascending = true);
-	unsigned* bfsOrder();
+	u32* outdegreeOrder(bool ascending = true);
+	u32* indegreeOrder(bool ascending = true);
+	u32* bfsOrder();
 	void sortAdjByWeight(bool ascending = true);
 	void sortAdjById(bool ascending = true);
 	void sortAdjByIndegree(bool ascending = true);
-	unsigned* deltaOffsets(unsigned delta);	
-	unsigned* gorder(unsigned windowSize);
+	u32* deltaOffsets(u32 delta);	
+	u32* gorder(u32 windowSize);
 	CSR<T>* symmetrize();
-	std::vector<std::pair<unsigned, unsigned>> computeIndegrees();
+	std::vector<std::pair<u32, u32>> computeIndegrees();
 	CSR<T>* getCSC();
 
 	// for virtual graph
-	[[nodiscard]] inline unsigned& getVirtualN() {return m_VirtualN;}
-	[[nodiscard]] inline unsigned& getVirtualMaxDegree() {return m_VirtualMaxDegree;}
-	[[nodiscard]] inline unsigned*& getVirtualRowPtrs() {return m_VirtualRowPtrs;}
-	[[nodiscard]] inline unsigned*& getVirtualToReal() {return m_VirtualToReal;}
-	[[nodiscard]] inline unsigned*& getRealPtrs() {return m_RealPtrs;}
-	void createVirtualGraph(unsigned maxDegree);
+	[[nodiscard]] inline u32& getVirtualN() {return m_VirtualN;}
+	[[nodiscard]] inline u32& getVirtualMaxDegree() {return m_VirtualMaxDegree;}
+	[[nodiscard]] inline u32*& getVirtualRowPtrs() {return m_VirtualRowPtrs;}
+	[[nodiscard]] inline u32*& getVirtualToReal() {return m_VirtualToReal;}
+	[[nodiscard]] inline u32*& getRealPtrs() {return m_RealPtrs;}
+	void createVirtualGraph(u32 maxDegree);
 	// for virtual graph
 
-	unsigned* findLandmarkVerticesCovering(unsigned k);
-	void addShortcutEdges(T* landmarks, unsigned* vertices, unsigned k);
+	u32* findLandmarkVerticesCovering(u32 k);
+	void addShortcutEdges(T* landmarks, u32* vertices, u32 k);
 
 	void markCoherentVertices();
-	void createDirectedWeightedGraph(const std::string& filename, unsigned rangeLower, unsigned rangeUpper, unsigned seed = 42);
+	void createDirectedWeightedGraph(const std::string& filename, u32 rangeLower, u32 rangeUpper, u32 seed = 42);
 
 private:
-	bool permutationCheck(unsigned* inversePermutation);
-	void applyPermutation(unsigned* inversePermutation);
+	bool permutationCheck(u32* inversePermutation);
+	void applyPermutation(u32* inversePermutation);
 
 private:
-	unsigned m_N;
-	unsigned m_NNZ;
+	u32 m_N;
+	u32 m_NNZ;
 
-	unsigned* m_RowPtrs;
-	unsigned* m_Cols;
+	u32* m_RowPtrs;
+	u32* m_Cols;
     T* m_Vals;
 
 	// for virtual graph
-	unsigned m_VirtualN;
-	unsigned m_VirtualMaxDegree;
-	unsigned* m_VirtualRowPtrs;
-	unsigned* m_VirtualToReal;
-	unsigned* m_RealPtrs;
+	u32 m_VirtualN;
+	u32 m_VirtualMaxDegree;
+	u32* m_VirtualRowPtrs;
+	u32* m_VirtualToReal;
+	u32* m_RealPtrs;
 	// for virtual graph
 };
 
@@ -96,17 +97,17 @@ CSR<T>::CSR(std::string filename, bool undirected, bool binary)
 		file.ignore(2048, '\n');
 	}
 
-	unsigned noLines;
+	u32 noLines;
 
 	file >> m_N >> m_N >> noLines;
 
-	std::vector<std::vector<std::pair<unsigned, T>>> adjList(m_N);
+	std::vector<std::vector<std::pair<u32, T>>> adjList(m_N);
 
-	unsigned i, j;
+	u32 i, j;
 	T value;
 	m_NNZ = 0;
-	double read;
-	for (unsigned iter = 0; iter < noLines; ++iter)
+	f64 read;
+	for (u32 iter = 0; iter < noLines; ++iter)
 	{
 		file >> i >> j;
 		if (!binary) file >> read;
@@ -130,25 +131,25 @@ CSR<T>::CSR(std::string filename, bool undirected, bool binary)
 
 	std::cout << "Number of vertices: " << m_N << std::endl;
 	std::cout << "Number of edges: " << m_NNZ << std::endl;
-	std::cout << "Sparsity: " << std::fixed << static_cast<double>(m_NNZ) / (static_cast<double>(m_N) * static_cast<double>(m_N)) << std::endl;
+	std::cout << "Sparsity: " << std::fixed << static_cast<f64>(m_NNZ) / (static_cast<f64>(m_N) * static_cast<f64>(m_N)) << std::endl;
 
-	m_RowPtrs = new unsigned[m_N + 1];
-	m_Cols = new unsigned[m_NNZ];
+	m_RowPtrs = new u32[m_N + 1];
+	m_Cols = new u32[m_NNZ];
     m_Vals = new T[m_NNZ];
 	m_VirtualRowPtrs = nullptr;
 	m_VirtualToReal = nullptr;
 	m_RealPtrs = nullptr;
 
 	m_RowPtrs[0] = 0;
-	for (unsigned i = 0; i < m_N; ++i)
+	for (u32 i = 0; i < m_N; ++i)
 	{
 		m_RowPtrs[i + 1] = adjList[i].size();
 	}
 
-	for (unsigned i = 0; i < m_N; ++i)
+	for (u32 i = 0; i < m_N; ++i)
 	{
 		m_RowPtrs[i + 1] += m_RowPtrs[i];
-		for (unsigned nnz = 0; nnz < adjList[i].size(); ++nnz)
+		for (u32 nnz = 0; nnz < adjList[i].size(); ++nnz)
 		{
 			m_Cols[m_RowPtrs[i] + nnz] = adjList[i][nnz].first;
             m_Vals[m_RowPtrs[i] + nnz] = adjList[i][nnz].second;
@@ -173,12 +174,12 @@ void CSR<T>::saveToBinary(std::string filename)
 {
     std::ofstream out(filename, std::ios::binary);
 
-    out.write(reinterpret_cast<const char*>(&m_N), (sizeof(unsigned)));
-    out.write(reinterpret_cast<const char*>(&m_NNZ), (sizeof(unsigned)));
+    out.write(reinterpret_cast<const i8*>(&m_N), (sizeof(u32)));
+    out.write(reinterpret_cast<const i8*>(&m_NNZ), (sizeof(u32)));
 
-    out.write(reinterpret_cast<const char*>(m_RowPtrs), (sizeof(unsigned) * (m_N + 1)));
-    out.write(reinterpret_cast<const char*>(m_Cols), (sizeof(unsigned) * m_NNZ));
-    out.write(reinterpret_cast<const char*>(m_Vals), (sizeof(T) * m_NNZ));
+    out.write(reinterpret_cast<const i8*>(m_RowPtrs), (sizeof(u32) * (m_N + 1)));
+    out.write(reinterpret_cast<const i8*>(m_Cols), (sizeof(u32) * m_NNZ));
+    out.write(reinterpret_cast<const i8*>(m_Vals), (sizeof(T) * m_NNZ));
 
     out.close();
 }
@@ -188,23 +189,23 @@ void CSR<T>::constructFromBinary(std::string filename)
 {
     std::ifstream in(filename, std::ios::binary);
 
-    in.read(reinterpret_cast<char*>(&m_N), sizeof(unsigned));
-    in.read(reinterpret_cast<char*>(&m_NNZ), sizeof(unsigned));
+    in.read(reinterpret_cast<i8*>(&m_N), sizeof(u32));
+    in.read(reinterpret_cast<i8*>(&m_NNZ), sizeof(u32));
 
-    m_RowPtrs = new unsigned[m_N + 1];
-    in.read(reinterpret_cast<char*>(m_RowPtrs), (sizeof(unsigned) * (m_N + 1)));
+    m_RowPtrs = new u32[m_N + 1];
+    in.read(reinterpret_cast<i8*>(m_RowPtrs), (sizeof(u32) * (m_N + 1)));
 
-    m_Cols = new unsigned[m_NNZ];
-    in.read(reinterpret_cast<char*>(m_Cols), (sizeof(unsigned) * m_NNZ));
+    m_Cols = new u32[m_NNZ];
+    in.read(reinterpret_cast<i8*>(m_Cols), (sizeof(u32) * m_NNZ));
 
     m_Vals = new T[m_NNZ];
-    in.read(reinterpret_cast<char*>(m_Vals), (sizeof(T) * m_NNZ));
+    in.read(reinterpret_cast<i8*>(m_Vals), (sizeof(T) * m_NNZ));
 
     in.close();
 
 	std::cout << "Number of vertices: " << m_N << std::endl;
 	std::cout << "Number of edges: " << m_NNZ << std::endl;
-	std::cout << "Sparsity: " << std::fixed << static_cast<double>(m_NNZ) / (static_cast<double>(m_N) * static_cast<double>(m_N)) << std::endl;
+	std::cout << "Sparsity: " << std::fixed << static_cast<f64>(m_NNZ) / (static_cast<f64>(m_N) * static_cast<f64>(m_N)) << std::endl;
 
 	m_VirtualRowPtrs = nullptr;
 	m_VirtualToReal = nullptr;
@@ -212,23 +213,23 @@ void CSR<T>::constructFromBinary(std::string filename)
 }
 
 template <class T>
-unsigned* CSR<T>::outdegreeOrder(bool ascending)
+u32* CSR<T>::outdegreeOrder(bool ascending)
 {
-	unsigned* permutation = new unsigned[m_N];
-	for (unsigned i = 0; i < m_N; ++i)
+	u32* permutation = new u32[m_N];
+	for (u32 i = 0; i < m_N; ++i)
 	{
 		permutation[i] = i;
 	}
 
 	std::sort(permutation, permutation + m_N, [&](const auto& a, const auto& b)
 	{
-		unsigned aDegree = (m_RowPtrs[a + 1] - m_RowPtrs[a]);
-		unsigned bDegree = (m_RowPtrs[b + 1] - m_RowPtrs[b]);
+		u32 aDegree = (m_RowPtrs[a + 1] - m_RowPtrs[a]);
+		u32 bDegree = (m_RowPtrs[b + 1] - m_RowPtrs[b]);
 		return ascending ? (aDegree < bDegree) : (aDegree > bDegree);
 	});
 
-	unsigned* inversePermutation = new unsigned[m_N];
-	for (unsigned i = 0; i < m_N; ++i)
+	u32* inversePermutation = new u32[m_N];
+	for (u32 i = 0; i < m_N; ++i)
 	{
 		inversePermutation[permutation[i]] = i;
 	}
@@ -239,18 +240,18 @@ unsigned* CSR<T>::outdegreeOrder(bool ascending)
 }
 
 template <class T>
-unsigned* CSR<T>::indegreeOrder(bool ascending)
+u32* CSR<T>::indegreeOrder(bool ascending)
 {
 	auto indegrees = std::move(this->computeIndegrees());
 
-	unsigned* inversePermutation = new unsigned[m_N];
+	u32* inversePermutation = new u32[m_N];
 
 	std::sort(indegrees.begin(), indegrees.end(), [&](const auto& a, const auto& b)
 	{
 		return ascending ? (a.second < b.second) : (a.second > b.second);
 	});
 
-	for (unsigned i = 0; i < m_N; ++i)
+	for (u32 i = 0; i < m_N; ++i)
 	{
 		inversePermutation[indegrees[i].first] = i;
 	}
@@ -260,23 +261,23 @@ unsigned* CSR<T>::indegreeOrder(bool ascending)
 }
 
 template <class T>
-unsigned* CSR<T>::bfsOrder()
+u32* CSR<T>::bfsOrder()
 {
 	auto indegrees = this->computeIndegrees();
 
-	unsigned nonSinkPosition = 0;
-	unsigned sinkPosition = 0;
-	for (unsigned i = 0; i < m_N; ++i)
+	u32 nonSinkPosition = 0;
+	u32 sinkPosition = 0;
+	for (u32 i = 0; i < m_N; ++i)
 	{
 		if (m_RowPtrs[i + 1] != m_RowPtrs[i]) ++sinkPosition;
 	}
 
-	std::vector<unsigned> bfsOrder;
-	unsigned root = 0;
-	unsigned maxDegree = 0;
-	for (unsigned i = 0; i < m_N; ++i)
+	std::vector<u32> bfsOrder;
+	u32 root = 0;
+	u32 maxDegree = 0;
+	for (u32 i = 0; i < m_N; ++i)
 	{
-		unsigned degree = m_RowPtrs[i + 1] - m_RowPtrs[i];
+		u32 degree = m_RowPtrs[i + 1] - m_RowPtrs[i];
 		if (degree > maxDegree)
 		{
 			maxDegree = degree;
@@ -287,38 +288,38 @@ unsigned* CSR<T>::bfsOrder()
 	bfsOrder.reserve(m_N);
 	bfsOrder.emplace_back(root);
 	visited[root] = true;
-	for (unsigned head = 0; head < bfsOrder.size(); ++head)
+	for (u32 head = 0; head < bfsOrder.size(); ++head)
 	{
-		unsigned i = bfsOrder[head];
-		unsigned firstChild = bfsOrder.size();
-		for (unsigned nnz = m_RowPtrs[i]; nnz < m_RowPtrs[i + 1]; ++nnz)
+		u32 i = bfsOrder[head];
+		u32 firstChild = bfsOrder.size();
+		for (u32 nnz = m_RowPtrs[i]; nnz < m_RowPtrs[i + 1]; ++nnz)
 		{
-			unsigned j = m_Cols[nnz];
+			u32 j = m_Cols[nnz];
 			if (!visited[j])
 			{
 				visited[j] = true;
 				bfsOrder.emplace_back(j);
 			}
 		}
-		std::sort(bfsOrder.begin() + firstChild, bfsOrder.end(), [&](unsigned a, unsigned b)
+		std::sort(bfsOrder.begin() + firstChild, bfsOrder.end(), [&](u32 a, u32 b)
 		{
 			return indegrees[a].second != indegrees[b].second ? indegrees[a].second > indegrees[b].second : a < b;
 		});
 	}
 
-	unsigned* inversePermutation = new unsigned[m_N];
+	u32* inversePermutation = new u32[m_N];
 	std::fill(inversePermutation, inversePermutation + m_N, UNSIGNED_MAX);
-	auto place = [&](unsigned i)
+	auto place = [&](u32 i)
 	{
 		if (inversePermutation[i] != UNSIGNED_MAX) return;
 		bool sink = m_RowPtrs[i + 1] == m_RowPtrs[i];
 		inversePermutation[i] = sink ? sinkPosition++ : nonSinkPosition++;
 	};
-	for (unsigned i: bfsOrder)
+	for (u32 i: bfsOrder)
 	{
 		place(i);
 	}
-	for (unsigned i = 0; i < m_N; ++i)
+	for (u32 i = 0; i < m_N; ++i)
 	{
 		place(i);
 	}
@@ -328,17 +329,17 @@ unsigned* CSR<T>::bfsOrder()
 }
 
 template <class T>
-bool CSR<T>::permutationCheck(unsigned* inversePermutation)
+bool CSR<T>::permutationCheck(u32* inversePermutation)
 {
 	bool* check = new bool[m_N];
 	std::fill(check, check + m_N, false);
 
-	for (unsigned i = 0; i < m_N; ++i)
+	for (u32 i = 0; i < m_N; ++i)
 	{
 		if (check[inversePermutation[i]] == true) return false;
 		check[inversePermutation[i]] = true;
 	}
-	for (unsigned i = 0; i < m_N; ++i)
+	for (u32 i = 0; i < m_N; ++i)
 	{
 		if (check[i] == false) return false;
 	}
@@ -348,40 +349,40 @@ bool CSR<T>::permutationCheck(unsigned* inversePermutation)
 }
 
 template <class T>
-void CSR<T>::applyPermutation(unsigned* inversePermutation)
+void CSR<T>::applyPermutation(u32* inversePermutation)
 {
 	if (!permutationCheck(inversePermutation))
 	{
 		throw std::runtime_error("Permutation check has failed.");
 	}
 
-	unsigned* newRowPtrs = new unsigned[m_N + 1];
+	u32* newRowPtrs = new u32[m_N + 1];
 	std::fill(newRowPtrs, newRowPtrs + m_N + 1, 0);
 
-	for (unsigned oldRow = 0; oldRow < m_N; ++oldRow)
+	for (u32 oldRow = 0; oldRow < m_N; ++oldRow)
 	{
-		unsigned newRow = inversePermutation[oldRow];
+		u32 newRow = inversePermutation[oldRow];
 		newRowPtrs[newRow + 1] = m_RowPtrs[oldRow + 1] - m_RowPtrs[oldRow];
 	}
 
-	for (unsigned j = 0; j < m_N; ++j)
+	for (u32 j = 0; j < m_N; ++j)
 	{
 		newRowPtrs[j + 1] += newRowPtrs[j];
 	}
 
-	unsigned* newCols = new unsigned[m_NNZ];
+	u32* newCols = new u32[m_NNZ];
 	T* newVals = new T[m_NNZ];
 
-	for (unsigned oldRow = 0; oldRow < m_N; ++oldRow)
+	for (u32 oldRow = 0; oldRow < m_N; ++oldRow)
 	{
-		unsigned newRow = inversePermutation[oldRow];
-		unsigned start = m_RowPtrs[oldRow];
-		unsigned end = m_RowPtrs[oldRow + 1];
+		u32 newRow = inversePermutation[oldRow];
+		u32 start = m_RowPtrs[oldRow];
+		u32 end = m_RowPtrs[oldRow + 1];
 
-		for (unsigned nnz = start; nnz < end; ++nnz)
+		for (u32 nnz = start; nnz < end; ++nnz)
 		{
-			unsigned oldCol = m_Cols[nnz];
-			unsigned newCol = inversePermutation[oldCol];
+			u32 oldCol = m_Cols[nnz];
+			u32 newCol = inversePermutation[oldCol];
 			T value = m_Vals[nnz];
 			newCols[newRowPtrs[newRow] + (nnz - start)] = newCol;
 			newVals[newRowPtrs[newRow] + (nnz - start)] = value;
@@ -401,12 +402,12 @@ template <class T>
 void CSR<T>::sortAdjByWeight(bool ascending)
 {
 	#pragma omp parallel for num_threads(omp_get_max_threads()) schedule(dynamic, 2048)
-	for (unsigned i = 0; i < m_N; ++i)
+	for (u32 i = 0; i < m_N; ++i)
 	{
-		unsigned start = m_RowPtrs[i];
-		unsigned end = m_RowPtrs[i + 1];
-		std::vector<std::pair<unsigned, T>> adj(end - start); // move this outside the for, inside pragma omp parallel
-		for (unsigned nnz = start; nnz < end; ++nnz)
+		u32 start = m_RowPtrs[i];
+		u32 end = m_RowPtrs[i + 1];
+		std::vector<std::pair<u32, T>> adj(end - start); // move this outside the for, inside pragma omp parallel
+		for (u32 nnz = start; nnz < end; ++nnz)
 		{
 			adj[nnz - start] = {m_Cols[nnz], m_Vals[nnz]};
 		}
@@ -414,7 +415,7 @@ void CSR<T>::sortAdjByWeight(bool ascending)
 		{
 			return ascending ? (a.second < b.second) : (a.second > b.second);
 		});
-		for (unsigned nnz = start; nnz < end; ++nnz)
+		for (u32 nnz = start; nnz < end; ++nnz)
 		{
 			m_Cols[nnz] = adj[nnz - start].first;
 			m_Vals[nnz] = adj[nnz - start].second;
@@ -426,12 +427,12 @@ template <class T>
 void CSR<T>::sortAdjById(bool ascending)
 {
 	#pragma omp parallel for num_threads(omp_get_max_threads()) schedule(dynamic, 2048)
-	for (unsigned i = 0; i < m_N; ++i)
+	for (u32 i = 0; i < m_N; ++i)
 	{
-		unsigned start = m_RowPtrs[i];
-		unsigned end = m_RowPtrs[i + 1];
-		std::vector<std::pair<unsigned, T>> adj(end - start); // move this outside the for, inside pragma omp parallel
-		for (unsigned nnz = start; nnz < end; ++nnz)
+		u32 start = m_RowPtrs[i];
+		u32 end = m_RowPtrs[i + 1];
+		std::vector<std::pair<u32, T>> adj(end - start); // move this outside the for, inside pragma omp parallel
+		for (u32 nnz = start; nnz < end; ++nnz)
 		{
 			adj[nnz - start] = {m_Cols[nnz], m_Vals[nnz]};
 		}
@@ -439,7 +440,7 @@ void CSR<T>::sortAdjById(bool ascending)
 		{
 			return ascending ? (a.first < b.first) : (a.first > b.first);
 		});
-		for (unsigned nnz = start; nnz < end; ++nnz)
+		for (u32 nnz = start; nnz < end; ++nnz)
 		{
 			m_Cols[nnz] = adj[nnz - start].first;
 			m_Vals[nnz] = adj[nnz - start].second;
@@ -452,12 +453,12 @@ void CSR<T>::sortAdjByIndegree(bool ascending)
 {
 	auto indegrees = std::move(this->computeIndegrees());
 	#pragma omp parallel for num_threads(omp_get_max_threads()) schedule(dynamic, 2048)
-	for (unsigned i = 0; i < m_N; ++i)
+	for (u32 i = 0; i < m_N; ++i)
 	{
-		unsigned start = m_RowPtrs[i];
-		unsigned end = m_RowPtrs[i + 1];
-		std::vector<std::pair<unsigned, T>> adj(end - start); // move this outside the for, inside pragma omp parallel
-		for (unsigned nnz = start; nnz < end; ++nnz)
+		u32 start = m_RowPtrs[i];
+		u32 end = m_RowPtrs[i + 1];
+		std::vector<std::pair<u32, T>> adj(end - start); // move this outside the for, inside pragma omp parallel
+		for (u32 nnz = start; nnz < end; ++nnz)
 		{
 			adj[nnz - start] = {m_Cols[nnz], m_Vals[nnz]};
 		}
@@ -465,7 +466,7 @@ void CSR<T>::sortAdjByIndegree(bool ascending)
 		{
 			return ascending ? (indegrees[a.first].second < indegrees[b.first].second) : (indegrees[a.first].second > indegrees[b.first].second);
 		});
-		for (unsigned nnz = start; nnz < end; ++nnz)
+		for (u32 nnz = start; nnz < end; ++nnz)
 		{
 			m_Cols[nnz] = adj[nnz - start].first;
 			m_Vals[nnz] = adj[nnz - start].second;
@@ -474,17 +475,17 @@ void CSR<T>::sortAdjByIndegree(bool ascending)
 }
 
 template <class T>
-unsigned* CSR<T>::deltaOffsets(unsigned delta)
+u32* CSR<T>::deltaOffsets(u32 delta)
 {
-	unsigned* offsets = new unsigned[m_N];
+	u32* offsets = new u32[m_N];
 	
-	for (unsigned i = 0; i < m_N; ++i)
+	for (u32 i = 0; i < m_N; ++i)
 	{
-		unsigned start = m_RowPtrs[i];
-		unsigned end = m_RowPtrs[i + 1];
+		u32 start = m_RowPtrs[i];
+		u32 end = m_RowPtrs[i + 1];
 
 		offsets[i] = end;
-		for (unsigned nnz = start; nnz < end; ++nnz)
+		for (u32 nnz = start; nnz < end; ++nnz)
 		{
 			if (m_Vals[nnz] >= delta)
 			{
@@ -497,7 +498,7 @@ unsigned* CSR<T>::deltaOffsets(unsigned delta)
 }
 
 template <class T>
-void CSR<T>::createVirtualGraph(unsigned maxDegree)
+void CSR<T>::createVirtualGraph(u32 maxDegree)
 {
 	if (m_VirtualRowPtrs != nullptr)
 	{
@@ -508,19 +509,19 @@ void CSR<T>::createVirtualGraph(unsigned maxDegree)
 
 	m_VirtualN = 0;
 	m_VirtualMaxDegree = maxDegree;
-	for (unsigned i = 0; i < m_N; ++i)
+	for (u32 i = 0; i < m_N; ++i)
 	{
-		unsigned total = m_RowPtrs[i + 1] - m_RowPtrs[i];
+		u32 total = m_RowPtrs[i + 1] - m_RowPtrs[i];
 		m_VirtualN += (total + maxDegree - 1) / maxDegree;
 	}
 	
-	m_VirtualRowPtrs = new unsigned[m_VirtualN + 1]();
-	m_VirtualToReal = new unsigned[m_VirtualN];
-	m_RealPtrs = new unsigned[m_N + 1]();
+	m_VirtualRowPtrs = new u32[m_VirtualN + 1]();
+	m_VirtualToReal = new u32[m_VirtualN];
+	m_RealPtrs = new u32[m_N + 1]();
 
-	unsigned maxVirtual = 0;
-	unsigned vid = 0;
-	for (unsigned i = 0; i < m_N; ++i)
+	u32 maxVirtual = 0;
+	u32 vid = 0;
+	for (u32 i = 0; i < m_N; ++i)
 	{
 		if (m_RowPtrs[i] == m_RowPtrs[i + 1])
 		{
@@ -528,9 +529,9 @@ void CSR<T>::createVirtualGraph(unsigned maxDegree)
 			continue;
 		}
 		m_VirtualToReal[vid] = i;
-		unsigned startID = vid;
-		unsigned total = 0;
-		for (unsigned nnz = m_RowPtrs[i]; nnz < m_RowPtrs[i + 1]; ++nnz)
+		u32 startID = vid;
+		u32 total = 0;
+		for (u32 nnz = m_RowPtrs[i]; nnz < m_RowPtrs[i + 1]; ++nnz)
 		{
 			if (total == maxDegree)
 			{
@@ -542,14 +543,14 @@ void CSR<T>::createVirtualGraph(unsigned maxDegree)
 			++total;
 		}
 		++vid;
-		unsigned noVirtual = vid - startID;
+		u32 noVirtual = vid - startID;
 		maxVirtual = noVirtual > maxVirtual ? noVirtual : maxVirtual;
 		m_RealPtrs[i + 1] = m_RealPtrs[i] + noVirtual;
 	}
 
 	std::cout << "Highest virtual vertices assigned to any real vertex: " << maxVirtual << std::endl;
 
-	for (unsigned i = 0; i < m_VirtualN; ++i)
+	for (u32 i = 0; i < m_VirtualN; ++i)
 	{
 		m_VirtualRowPtrs[i + 1] += m_VirtualRowPtrs[i];
 	}
@@ -560,12 +561,12 @@ void CSR<T>::createVirtualGraph(unsigned maxDegree)
 template <class T>
 CSR<T>* CSR<T>::symmetrize()
 {
-    std::vector<std::vector<unsigned>> adj(m_N);
-	for (unsigned i = 0; i < m_N; ++i)
+    std::vector<std::vector<u32>> adj(m_N);
+	for (u32 i = 0; i < m_N; ++i)
 	{
-		for (unsigned nnz = m_RowPtrs[i]; nnz < m_RowPtrs[i + 1]; ++nnz)
+		for (u32 nnz = m_RowPtrs[i]; nnz < m_RowPtrs[i + 1]; ++nnz)
 		{
-			unsigned j = m_Cols[nnz];
+			u32 j = m_Cols[nnz];
 			adj[i].emplace_back(j);
 			if (i != j)
 			{
@@ -575,24 +576,24 @@ CSR<T>* CSR<T>::symmetrize()
 		}
 	}
 
-	unsigned nnz = 0;
+	u32 nnz = 0;
 	#pragma omp parallel num_threads(omp_get_max_threads())
 	{
-		unsigned tid = omp_get_thread_num();
-		unsigned noThreads = omp_get_num_threads();
-		unsigned chunkSize = m_N / noThreads + (m_N % noThreads != 0);
+		u32 tid = omp_get_thread_num();
+		u32 noThreads = omp_get_num_threads();
+		u32 chunkSize = m_N / noThreads + (m_N % noThreads != 0);
 
-		unsigned s = tid * chunkSize;
-		unsigned e = std::min(s + chunkSize, m_N);
+		u32 s = tid * chunkSize;
+		u32 e = std::min(s + chunkSize, m_N);
 
-		unsigned localNNZ = 0;
-		for (unsigned i = s; i < e; ++i)
+		u32 localNNZ = 0;
+		for (u32 i = s; i < e; ++i)
 		{
 			auto& list = adj[i];
 			std::sort(list.begin(), list.end());
 			list.erase(std::unique(list.begin(), list.end()), list.end());
 
-			localNNZ += static_cast<unsigned>(list.size());
+			localNNZ += static_cast<u32>(list.size());
 		}
 
 		#pragma omp critical
@@ -604,15 +605,15 @@ CSR<T>* CSR<T>::symmetrize()
 	CSR* csr = new CSR;
 	csr->m_N = m_N;
 	csr->m_NNZ = nnz;
-	csr->m_RowPtrs = new unsigned[csr->m_N + 1];
-	csr->m_Cols = new unsigned[csr->m_NNZ];
+	csr->m_RowPtrs = new u32[csr->m_N + 1];
+	csr->m_Cols = new u32[csr->m_NNZ];
     csr->m_Vals = new T[csr->m_NNZ];
 	csr->m_VirtualRowPtrs = nullptr;
 	csr->m_VirtualToReal = nullptr;
 	csr->m_RealPtrs = nullptr;
 
 	csr->m_RowPtrs[0] = 0;
-	for (unsigned i = 0; i < m_N; ++i)
+	for (u32 i = 0; i < m_N; ++i)
 	{
 		csr->m_RowPtrs[i + 1] = csr->m_RowPtrs[i] + adj[i].size();
 		std::copy(adj[i].begin(), adj[i].end(), csr->m_Cols + csr->m_RowPtrs[i]);
@@ -628,45 +629,45 @@ CSR<T>* CSR<T>::getCSC() // sorted CSC output by id
 
 	csc->m_N = m_N;
 	csc->m_NNZ = m_NNZ;
-	csc->m_RowPtrs = new unsigned[m_N + 1];
-	csc->m_Cols = new unsigned[m_NNZ];
+	csc->m_RowPtrs = new u32[m_N + 1];
+	csc->m_Cols = new u32[m_NNZ];
 	csc->m_Vals = new T[m_NNZ];
 	
 	csc->m_VirtualRowPtrs = nullptr;
 	csc->m_VirtualToReal = nullptr;
 	csc->m_RealPtrs = nullptr;
 
-	unsigned* colPtrs = csc->m_RowPtrs;
-	unsigned* rows = csc->m_Cols;
+	u32* colPtrs = csc->m_RowPtrs;
+	u32* rows = csc->m_Cols;
 	T* vals = csc->m_Vals;
 
 	std::fill(colPtrs, colPtrs + m_N + 1, 0);
-	for (unsigned i = 0; i < m_N; ++i)
+	for (u32 i = 0; i < m_N; ++i)
 	{
-		for (unsigned nnz = m_RowPtrs[i]; nnz < m_RowPtrs[i + 1]; ++nnz)
+		for (u32 nnz = m_RowPtrs[i]; nnz < m_RowPtrs[i + 1]; ++nnz)
 		{
-			unsigned j = m_Cols[nnz];
+			u32 j = m_Cols[nnz];
 			++colPtrs[j + 1];
 		}
 	}
 
-	for (unsigned j = 0; j < m_N; ++j)
+	for (u32 j = 0; j < m_N; ++j)
 	{
 		colPtrs[j + 1] += colPtrs[j];
 	}
 
-	for (unsigned i = 0; i < m_N; ++i)
+	for (u32 i = 0; i < m_N; ++i)
 	{
-		for (unsigned nnz = m_RowPtrs[i]; nnz < m_RowPtrs[i + 1]; ++nnz)
+		for (u32 nnz = m_RowPtrs[i]; nnz < m_RowPtrs[i + 1]; ++nnz)
 		{
-			unsigned j = m_Cols[nnz];
-			unsigned ptr = colPtrs[j]++;
+			u32 j = m_Cols[nnz];
+			u32 ptr = colPtrs[j]++;
 			rows[ptr] = i;
 			vals[ptr] = m_Vals[nnz];
 		}
 	}
 
-	for (unsigned j = m_N; j > 0; --j)
+	for (u32 j = m_N; j > 0; --j)
 	{
 		colPtrs[j] = colPtrs[j - 1];
 	}
@@ -676,26 +677,26 @@ CSR<T>* CSR<T>::getCSC() // sorted CSC output by id
 }
 
 template <class T>
-unsigned* CSR<T>::findLandmarkVerticesCovering(unsigned k)
+u32* CSR<T>::findLandmarkVerticesCovering(u32 k)
 {
 	if (k <= 1) throw std::runtime_error("k must be bigger than 1.");
 
-	auto comp = [](const std::pair<unsigned, T>& a, const std::pair<unsigned, T>& b)
+	auto comp = [](const std::pair<u32, T>& a, const std::pair<u32, T>& b)
 	{
         return a.second > b.second;
     };
 
-	unsigned* vertices = new unsigned[k];
+	u32* vertices = new u32[k];
 
-	unsigned singleton = this->findPseudoPeripheralNode(20, 0);
+	u32 singleton = this->findPseudoPeripheralNode(20, 0);
 	vertices[0] = singleton;
 	T* distances = new T[m_N];
 	std::fill(distances, distances + m_N, UNSIGNED_MAX);
-	for (unsigned i = 1; i < k; ++i)
+	for (u32 i = 1; i < k; ++i)
 	{
-		unsigned source = vertices[i - 1];
+		u32 source = vertices[i - 1];
 
-		std::priority_queue<std::pair<unsigned, T>, std::vector<std::pair<unsigned, T>>, decltype(comp)> pq(comp);
+		std::priority_queue<std::pair<u32, T>, std::vector<std::pair<u32, T>>, decltype(comp)> pq(comp);
 		distances[source] = 0;
 		pq.emplace(source, 0);
 
@@ -710,9 +711,9 @@ unsigned* CSR<T>::findLandmarkVerticesCovering(unsigned k)
 				continue;
 			}
 
-			for (unsigned nnz = m_RowPtrs[pop.first]; nnz < m_RowPtrs[pop.first + 1]; ++nnz)
+			for (u32 nnz = m_RowPtrs[pop.first]; nnz < m_RowPtrs[pop.first + 1]; ++nnz)
 			{
-				unsigned dest = m_Cols[nnz];
+				u32 dest = m_Cols[nnz];
 				T newDistance = distance + m_Vals[nnz];
 				if (newDistance < distances[dest])
 				{
@@ -722,9 +723,9 @@ unsigned* CSR<T>::findLandmarkVerticesCovering(unsigned k)
 			}
 		}
 
-		unsigned max = 0;
-		unsigned id = 0;
-		for (unsigned j = 0; j < m_N; ++j)
+		u32 max = 0;
+		u32 id = 0;
+		for (u32 j = 0; j < m_N; ++j)
 		{
 			if (distances[j] > max)
 			{
@@ -740,24 +741,24 @@ unsigned* CSR<T>::findLandmarkVerticesCovering(unsigned k)
 }
 
 template <class T>
-void CSR<T>::addShortcutEdges(T* landmarks, unsigned* vertices, unsigned k)
+void CSR<T>::addShortcutEdges(T* landmarks, u32* vertices, u32 k)
 {
-	std::vector<std::vector<std::pair<unsigned, T>>> adjList(m_N);
+	std::vector<std::vector<std::pair<u32, T>>> adjList(m_N);
 
-	for (unsigned i = 0; i < m_N; ++i)
+	for (u32 i = 0; i < m_N; ++i)
 	{
-		for (unsigned nnz = m_RowPtrs[i]; nnz < m_RowPtrs[i + 1]; ++nnz)
+		for (u32 nnz = m_RowPtrs[i]; nnz < m_RowPtrs[i + 1]; ++nnz)
 		{
 			adjList[i].emplace_back(m_Cols[nnz], m_Vals[nnz]);
 		}
 	}
 
-	for (unsigned i = 0; i < k; ++i)
+	for (u32 i = 0; i < k; ++i)
 	{
-		unsigned u = vertices[i];
-		for (unsigned j = 0; j < k; ++j)
+		u32 u = vertices[i];
+		for (u32 j = 0; j < k; ++j)
 		{
-			unsigned v = vertices[j];
+			u32 v = vertices[j];
 			T weight = landmarks[i * static_cast<u64>(m_N) + v];
 			if (u == v || weight == std::numeric_limits<T>::max()) continue;
 			++m_NNZ;
@@ -769,20 +770,20 @@ void CSR<T>::addShortcutEdges(T* landmarks, unsigned* vertices, unsigned k)
 	delete[] m_Cols;
 	delete[] m_Vals;
 	
-	m_RowPtrs = new unsigned[m_N + 1];
-	m_Cols = new unsigned[m_NNZ];
+	m_RowPtrs = new u32[m_N + 1];
+	m_Cols = new u32[m_NNZ];
     m_Vals = new T[m_NNZ];
 
 	m_RowPtrs[0] = 0;
-	for (unsigned i = 0; i < m_N; ++i)
+	for (u32 i = 0; i < m_N; ++i)
 	{
 		m_RowPtrs[i + 1] = adjList[i].size();
 	}
 
-	for (unsigned i = 0; i < m_N; ++i)
+	for (u32 i = 0; i < m_N; ++i)
 	{
 		m_RowPtrs[i + 1] += m_RowPtrs[i];
-		for (unsigned nnz = 0; nnz < adjList[i].size(); ++nnz)
+		for (u32 nnz = 0; nnz < adjList[i].size(); ++nnz)
 		{
 			m_Cols[m_RowPtrs[i] + nnz] = adjList[i][nnz].first;
             m_Vals[m_RowPtrs[i] + nnz] = adjList[i][nnz].second;
@@ -799,16 +800,16 @@ void CSR<T>::markCoherentVertices()
 	}
 	auto indegrees = std::move(this->computeIndegrees());
 
-	double mean = 0;
-	for (unsigned i = 0; i < m_N; ++i)
+	f64 mean = 0;
+	for (u32 i = 0; i < m_N; ++i)
 	{
 		mean += indegrees[i].second;
 	}
 	mean /= m_N;
 
-	double indegreeHubThreshold = mean;
-	unsigned markedCoherent = 0;
-	for (unsigned i = 0; i < m_N; ++i)
+	f64 indegreeHubThreshold = mean;
+	u32 markedCoherent = 0;
+	for (u32 i = 0; i < m_N; ++i)
 	{
 		if (indegrees[i].second > indegreeHubThreshold)
 		{
@@ -822,19 +823,19 @@ void CSR<T>::markCoherentVertices()
 }
 
 template <class T>
-std::vector<std::pair<unsigned, unsigned>> CSR<T>::computeIndegrees()
+std::vector<std::pair<u32, u32>> CSR<T>::computeIndegrees()
 {
-	std::vector<std::pair<unsigned, unsigned>> indegrees(m_N);
-	for (unsigned i = 0; i < m_N; ++i)
+	std::vector<std::pair<u32, u32>> indegrees(m_N);
+	for (u32 i = 0; i < m_N; ++i)
 	{
 		indegrees[i] = {i, 0};
 	}
 
-	for (unsigned i = 0; i < m_N; ++i)
+	for (u32 i = 0; i < m_N; ++i)
 	{
-		for (unsigned ptr = m_RowPtrs[i]; ptr < m_RowPtrs[i + 1]; ++ptr)
+		for (u32 ptr = m_RowPtrs[i]; ptr < m_RowPtrs[i + 1]; ++ptr)
 		{
-			unsigned j = m_Cols[ptr];
+			u32 j = m_Cols[ptr];
 			++indegrees[j].second;
 		}
 	}
@@ -843,7 +844,7 @@ std::vector<std::pair<unsigned, unsigned>> CSR<T>::computeIndegrees()
 }
 
 template <class T>
-void CSR<T>::createDirectedWeightedGraph(const std::string& filename, unsigned rangeLower, unsigned rangeUpper, unsigned seed)
+void CSR<T>::createDirectedWeightedGraph(const std::string& filename, u32 rangeLower, u32 rangeUpper, u32 seed)
 {
 	std::ofstream out(filename);
 	std::string header = "%%MatrixMarket matrix coordinate integer general\n"
@@ -862,9 +863,9 @@ void CSR<T>::createDirectedWeightedGraph(const std::string& filename, unsigned r
 	"%-------------------------------------------------------------------------------";
 	out << header << '\n';
 	out << m_N << ' ' << m_N << ' ' << m_NNZ << '\n';
-	for (unsigned i = 0; i < m_N; ++i)
+	for (u32 i = 0; i < m_N; ++i)
 	{
-		for (unsigned nnz = m_RowPtrs[i]; nnz < m_RowPtrs[i + 1]; ++nnz)
+		for (u32 nnz = m_RowPtrs[i]; nnz < m_RowPtrs[i + 1]; ++nnz)
 		{
 			out << i + 1 << ' ' << m_Cols[nnz] + 1 << ' ' << rand(rangeLower, rangeUpper, seed) << '\n';
 		}

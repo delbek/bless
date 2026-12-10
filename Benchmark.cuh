@@ -43,13 +43,13 @@ public:
     
     void main(const Config& config);
     void test(const Config& config);
-    std::vector<unsigned> constructSourceVertices(std::string filename, unsigned n, unsigned* inversePermutation);
+    std::vector<u32> constructSourceVertices(std::string filename, u32 n, u32* inversePermutation);
 
 private:
-    double run(const Matrix& matrix, const Config& config);
+    f64 run(const Matrix& matrix, const Config& config);
 };
 
-std::vector<unsigned> Benchmark::constructSourceVertices(std::string filename, unsigned n, unsigned* inversePermutation)
+std::vector<u32> Benchmark::constructSourceVertices(std::string filename, u32 n, u32* inversePermutation)
 {
     std::ifstream file(filename);
     if (!file.is_open())
@@ -57,9 +57,9 @@ std::vector<unsigned> Benchmark::constructSourceVertices(std::string filename, u
         throw std::runtime_error("Failed to open file from which to read source vertices.");
     }
 
-    std::vector<unsigned> sources;
+    std::vector<u32> sources;
 
-    unsigned sourceVertex;
+    u32 sourceVertex;
     while (file >> sourceVertex)
     {
         sources.emplace_back(inversePermutation[sourceVertex]);
@@ -106,7 +106,7 @@ void Benchmark::main(const Config& config)
             << "----------------------------------------" << std::endl;
 
         Matrix currentMatrix(matrix.installationPath, config.directory + matrix.name + ".txt", matrix.numericSymmetry, matrix.isBinary);
-        double time = run(currentMatrix, config);
+        f64 time = run(currentMatrix, config);
         std::cout << "Time: " << time << " ms." << std::endl;
         std::cout << "************************************************************************************************************************" << std::endl;
     }
@@ -142,11 +142,11 @@ void Benchmark::test(const Config& config)
         matrices.emplace_back(matrix);
     }
 
-    double avg = 0;
-    unsigned count = 0;
+    f64 avg = 0;
+    u32 count = 0;
 
     std::cout << "************************************************************************************************************************" << std::endl;
-    for (unsigned i = 0; i < matrices.size(); ++i)
+    for (u32 i = 0; i < matrices.size(); ++i)
     {
         const auto& matrix = matrices[i];
         std::cout << "Graph valid: " << matrix.isValid << std::endl;
@@ -173,7 +173,7 @@ void Benchmark::test(const Config& config)
             << "----------------------------------------" << std::endl;
 
         Matrix currentMatrix(matrix.installationPath, config.directory + matrix.name + ".txt", matrix.numericSymmetry, matrix.isBinary);
-        double time = run(currentMatrix, config);
+        f64 time = run(currentMatrix, config);
         std::cout << "Time: " << time << " ms." << std::endl;
         avg += time;
         std::cout << "************************************************************************************************************************" << std::endl;
@@ -182,14 +182,14 @@ void Benchmark::test(const Config& config)
     std::cout << "************************************************************************************************************************" << std::endl;
 }
 
-double Benchmark::run(const Matrix& matrix, const Config& config)
+f64 Benchmark::run(const Matrix& matrix, const Config& config)
 {
     // binary names
     std::string csrBinaryName = matrix.filename + "_csr.bin";
     //
 
     // csr
-    double startCSR = omp_get_wtime();
+    f64 startCSR = omp_get_wtime();
     std::cout << "CSR construction started." << std::endl;
     CSR<V>* csr;
     if (std::filesystem::exists(std::filesystem::path(csrBinaryName)))
@@ -202,19 +202,19 @@ double Benchmark::run(const Matrix& matrix, const Config& config)
         csr = new CSR<V>(matrix.filename, matrix.undirected, matrix.binary);
         csr->saveToBinary(csrBinaryName);
     }
-    double endCSR = omp_get_wtime();
+    f64 endCSR = omp_get_wtime();
     std::cout << "CSR construction completed in: " << endCSR - startCSR << " seconds." << std::endl;
     //
     
     //csr->createDirectedWeightedGraph(matrix.filename + "_weighted.mtx", 1, 255);
     
-    unsigned* inversePermutation = csr->bfsOrder();
-    unsigned* permutation = new unsigned[csr->getN()];
-    for (unsigned old = 0; old < csr->getN(); ++old)
+    u32* inversePermutation = csr->bfsOrder();
+    u32* permutation = new u32[csr->getN()];
+    for (u32 old = 0; old < csr->getN(); ++old)
     {
         permutation[inversePermutation[old]] = old; // new -> old
     }
-    std::vector<unsigned> sources = constructSourceVertices(matrix.sourceFile, csr->getN(), inversePermutation);
+    std::vector<u32> sources = constructSourceVertices(matrix.sourceFile, csr->getN(), inversePermutation);
     if (sources.size() == 0)
     {
         throw std::runtime_error("No valid source was found.");
@@ -238,19 +238,19 @@ double Benchmark::run(const Matrix& matrix, const Config& config)
     }
     */
     
-    double average = 0;
-    for (unsigned s = 0; s < sources.size(); ++s)
+    f64 average = 0;
+    for (u32 s = 0; s < sources.size(); ++s)
     {
-        unsigned noVisited = 0;
-        for (unsigned i = 0; i < csr->getN(); ++i)
+        u32 noVisited = 0;
+        for (u32 i = 0; i < csr->getN(); ++i)
         {
             if (results[s].distances[i] != UNSIGNED_MAX)
             {
                 ++noVisited;
             }
         }
-        double landmarkTime = results[s].landmarkTook * 1000;
-        double time = results[s].time * 1000;
+        f64 landmarkTime = results[s].landmarkTook * 1000;
+        f64 time = results[s].time * 1000;
         std::cout << "Source: " << permutation[sources[s]] << " - Visited: " << noVisited << " - Landmark Took: " << landmarkTime << " - Total: " << time << " milliseconds." << std::endl;
         delete[] results[s].distances;
         average += time;

@@ -1,6 +1,6 @@
 #include "Benchmark.cuh"
 
-void printUsage(const char* prog)
+void printUsage(const i8* prog)
 {
     std::cerr
         << "Usage: " << prog
@@ -9,12 +9,12 @@ void printUsage(const char* prog)
         << "  -g \t Graph name (e.g, GAP-twitter)\n";
 }
 
-Config parseArgs(int argc, char** argv)
+Config parseArgs(i32 argc, i8** argv)
 {
     std::string directory;
     std::string matrixName;
 
-    auto requireValue = [&](int& i, const char* opt) -> std::string
+    auto requireValue = [&](i32& i, const i8* opt) -> std::string
     {
         if (i + 1 >= argc)
         {
@@ -24,7 +24,7 @@ Config parseArgs(int argc, char** argv)
         return std::string(argv[i]);
     };
 
-    for (int i = 1; i < argc; ++i)
+    for (i32 i = 1; i < argc; ++i)
     {
         const std::string arg = argv[i];
 
@@ -53,7 +53,7 @@ Config parseArgs(int argc, char** argv)
     return Config{directory, matrixName};
 }
 
-int main(int argc, char** argv)
+i32 main(i32 argc, i8** argv)
 {
     try
     {
