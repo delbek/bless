@@ -2077,8 +2077,6 @@ std::vector<ShortestPathResult> BellmanFord::bellmanFordIntFilteredLazyVirtualFu
         for (unsigned h = 0; h < noCandidates; ++h) order[h] = h;
         std::partial_sort(order.begin(), order.begin() + noLandmarkCandidates, order.end(), [&](unsigned a, unsigned b) { return scores[a] < scores[b]; });
 
-        // greedy landmark selection among the most central candidates: each step adds the candidate that tightens
-        // the bound min_h d(t, h) + d(h, j) the most, summed over the training sources t and the sampled vertices j
         std::vector<unsigned> landmarkVertices;
         if (trainingSamples.empty() || noLandmarkCandidates <= BellmanFordKernels::LANDMARK_VERTICES)
         {

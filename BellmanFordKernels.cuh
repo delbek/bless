@@ -21,10 +21,10 @@ namespace BellmanFordKernels
     constexpr u32 SHARED_MEMORY_CARVEOUT = 30;
 
     constexpr i32 NO_CUT = INT_MIN;
-    constexpr u32 SAMPLES = 8;
+    constexpr u32 SAMPLES = 16;
     constexpr u32 HUB_CANDIDATES = 4096;
-    constexpr u32 LANDMARK_VERTICES = 8;
-    constexpr u32 LANDMARK_CANDIDATES = 64;
+    constexpr u32 LANDMARK_VERTICES = 16;
+    constexpr u32 LANDMARK_CANDIDATES = 128;
     constexpr u32 LANDMARK_SAMPLE_SHIFT = 20;
     constexpr u32 HUB_SCORE_CAP = 0x3FFFFFFF;
     constexpr u32 MIN_BOUND_BITS = 4;
