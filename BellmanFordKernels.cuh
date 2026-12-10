@@ -1310,6 +1310,36 @@ namespace BellmanFordKernels
         return (n <= c) ? __fns(lo, 0, n) : __fns(static_cast<u32>(mask >> 32), 0, n - c) + 32;
     }
 
+    __device__ __forceinline__ u32 findOwner(coalesced_group& warp, const u32& idx, const u32& end)
+    {
+        u32 owner = 0;
+        #pragma unroll
+        for (u32 step = WARP_SIZE >> 1; step > 0; step >>= 1)
+        {
+            if (warp.shfl(end, owner + step - 1) <= idx) owner += step;
+        }
+
+        return owner;
+    }
+
+    __device__ __forceinline__ u32 findOwner2(coalesced_group& warp, u32* const __restrict__ table, const u32& start, const u32& end, const u32& count, const u32& ws, const u32& we, bool& activeOwner)
+    {
+        #define laneID (getLaneId())
+
+        activeOwner = count != 0 && start < we && end > ws;
+        u32 slot = start > ws ? start - ws : 0;
+        u32 slotStarts = activeOwner ? 1u << slot : 0;
+        slotStarts = reduce(warp, slotStarts, bit_or<u32>());
+        if (activeOwner) 
+        {
+            table[slot] = laneID;
+        }
+        warp.sync();
+        return table[WARP_SIZE - 1 - __clz(slotStarts & (UNSIGNED_MAX >> (WARP_SIZE - 1 - laneID)))]; // inverse
+
+        #undef laneID
+    }
+
     __global__ void psteppingV2Final(   const u32 noSinkEdges,
                                         const u32 noWords,
                                         const u32x4* const __restrict__ virtualMeta,
@@ -1422,13 +1452,10 @@ namespace BellmanFordKernels
                 {
                     u32 we = ws + WARP_SIZE;
                     u32 idx = ws + laneID;
-                    bool activeOwner = count != 0 && start < we && end > ws;
-                    u32 slot = start > ws ? start - ws : 0;
-                    u32 slotStarts = activeOwner ? 1u << slot : 0;
-                    slotStarts = reduce(warp, slotStarts, bit_or<u32>());
-                    if (activeOwner) table[slot] = laneID;
-                    warp.sync();
-                    u32 owner = table[WARP_SIZE - 1 - __clz(slotStarts & (UNSIGNED_MAX >> (WARP_SIZE - 1 - laneID)))]; // inverse
+                    bool activeOwner;
+
+                    u32 owner = findOwner2(warp, table, start, end, count, ws, we, activeOwner);
+                    
                     u32 ownerPtr = warp.shfl(meta.x, owner);
                     u32 ownerStart = warp.shfl(start, owner);
                     u32 ownerDistance = warp.shfl(distance, owner);
@@ -1532,25 +1559,11 @@ namespace BellmanFordKernels
                 {
                     u32 idx = ws + laneID;
                     u32 we = ws + WARP_SIZE;
-
-                    bool activeOwner = count != 0 && start < we && end > ws;
-                    u32 slot = start > ws ? start - ws : 0;
-                    u32 slotStarts = activeOwner ? 1u << slot : 0;
-                    slotStarts = reduce(warp, slotStarts, bit_or<u32>());
-                    if (activeOwner) table[slot] = laneID;
-                    warp.sync();
-                    u32 owner = table[WARP_SIZE - 1 - __clz(slotStarts & (UNSIGNED_MAX >> (WARP_SIZE - 1 - laneID)))]; // inverse
+                    bool activeOwner;
 
                     u64 keep = 0;
-                    /*
-                    u32 owner = 0;
-                    bool activeOwner = count != 0 && start < we && end > ws;
-                    #pragma unroll
-                    for (u32 step = WARP_SIZE >> 1; step > 0; step >>= 1)
-                    {
-                        if (warp.shfl(end, owner + step - 1) <= idx) owner += step;
-                    }
-                    */
+
+                    u32 owner = findOwner2(warp, table, start, end, count, ws, we, activeOwner);
 
                     u32 ownerBase = warp.shfl(myBase, owner);
                     u64 ownerWord = warp.shfl(word, owner);
@@ -1679,22 +1692,10 @@ namespace BellmanFordKernels
                 {
                     u32 idx = ws + laneID;
                     u32 we = ws + WARP_SIZE;
+                    bool activeOwner;
 
-                    bool activeOwner = count != 0 && start < we && end > ws;
-                    u32 slot = start > ws ? start - ws : 0;
-                    u32 slotStarts = activeOwner ? 1u << slot : 0;
-                    slotStarts = reduce(warp, slotStarts, bit_or<u32>());
-                    if (activeOwner) table[slot] = laneID;
-                    warp.sync();
-                    u32 owner = table[WARP_SIZE - 1 - __clz(slotStarts & (UNSIGNED_MAX >> (WARP_SIZE - 1 - laneID)))]; // inverse
-                    /*
-                    u32 owner = 0;
-                    #pragma unroll
-                    for (u32 step = WARP_SIZE >> 1; step > 0; step >>= 1)
-                    {
-                        if (warp.shfl(end, owner + step - 1) <= idx) owner += step;
-                    }
-                    */
+                    u32 owner = findOwner2(warp, table, start, end, count, ws, we, activeOwner);
+
                     u32 ownerFirstVirtual = warp.shfl(firstVirtual, owner);
                     u32 ownerStart = warp.shfl(start, owner);
                     if (idx < total)
