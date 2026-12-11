@@ -7,8 +7,6 @@
 namespace BellmanFordKernels
 {
     constexpr u32 SURVIVOR_CAPACITY = 2 * WARP_SIZE;
-    constexpr u32 OWNER_TABLE_CAPACITY = WARP_SIZE;
-    constexpr u32 SHARED_BYTES_PER_WARP = sizeof(u32x2) * SURVIVOR_CAPACITY + sizeof(u32) * OWNER_TABLE_CAPACITY;
     constexpr u32 BIG_PUSH_THRESHOLD = 256;
     constexpr u32 BIG_PUSH_CAPACITY = 65536;
 
@@ -18,7 +16,6 @@ namespace BellmanFordKernels
     constexpr u32 ADAPT_RATIO = 16;
 
     constexpr u32 PERSISTENT_WINDOW_MIB = 28;
-    constexpr u32 SHARED_MEMORY_CARVEOUT = 30;
 
     constexpr i32 NO_CUT = INT_MIN;
     constexpr u32 SAMPLES = 16;
@@ -1370,13 +1367,6 @@ namespace BellmanFordKernels
         #define laneID (getLaneId())
         #define noWarpsBlock (getBlockDim() >> 5)
         #define warpInBlock (getThreadIdx() >> 5)
-
-        extern __shared__ u32 smem[];
-        #define survivors (reinterpret_cast<u32x2*>(smem))
-        #define ownerTable (reinterpret_cast<u32*>(survivors + noWarpsBlock * SURVIVOR_CAPACITY))
-        #define survivorBuffer (survivors + warpInBlock * SURVIVOR_CAPACITY)
-        #define table (ownerTable + warpInBlock * OWNER_TABLE_CAPACITY)
-        u32 survivorCount = 0;
         u32 hubDistance = hub.hubDistance;
         
         u32 TOPK_QUEUE_SIZE = TOPK_BASE_QUEUE_SIZE;
@@ -1412,107 +1402,119 @@ namespace BellmanFordKernels
             }
             
             // Expand
-            const bool spread = currQueueSize < noThreads;
-            for (u32 base = spread ? warpID : warpID * WARP_SIZE; base < currQueueSize; base += spread ? currQueueSize : noWarps * WARP_SIZE)
+            const u8 vvPerWarp = static_cast<u8>(max(min(currQueueSize / noWarps, 32u), 1u));
+            if (vvPerWarp == 1)
             {
-                u32 j = spread ? base + laneID * noWarps : base + laneID;
-                u32 i = j < currQueueSize ? j : UNSIGNED_MAX;
-
-                u32 distance;
-                u32x4 meta;
-                if (i != UNSIGNED_MAX)
+                for (u32 i = warpID; i < currQueueSize; i += noWarps)
                 {
-                    u32 virtualID = loadL1normalL2stream(frontier + i);
-                    meta = virtualMeta[virtualID];
-                    distance = __ldcg(distances + meta.z);
-
-                    if (hubDistance != UNSIGNED_MAX)
+                    u32 distance;
+                    u32x4 meta;
+                    if (i != UNSIGNED_MAX)
                     {
-                        i32 minKey = static_cast<i32>(meta.w);
-                        if (minKey != NO_CUT && minKey > static_cast<i32>(hubDistance) - static_cast<i32>(distance))
+                        u32 virtualID = loadL1normalL2stream(frontier + i);
+                        meta = virtualMeta[virtualID];
+                        distance = __ldcg(distances + meta.z);
+
+                        if (hubDistance != UNSIGNED_MAX)
                         {
-                            i = UNSIGNED_MAX;
-                        };
+                            i32 minKey = static_cast<i32>(meta.w);
+                            if (minKey != NO_CUT && minKey > static_cast<i32>(hubDistance) - static_cast<i32>(distance))
+                            {
+                                meta.y = meta.x;
+                            };
+                        }
                     }
-                }
 
-                u32 count = i != UNSIGNED_MAX ? meta.y - meta.x : 0;
-                u32 end = count;
-
-                #pragma unroll
-                for (u32 stride = 1; stride < WARP_SIZE; stride <<= 1)
-                {
-                    u32 from = warp.shfl_up(end, stride);
-                    if (laneID >= stride) end += from;
-                }
-                u32 total = warp.shfl(end, WARP_SIZE - 1);
-                u32 start = end - count;
-
-                for (u32 ws = 0; ws < total; ws += WARP_SIZE)
-                {
-                    u32 we = ws + WARP_SIZE;
-                    u32 idx = ws + laneID;
-                    bool activeOwner;
-
-                    u32 owner = findOwner2(warp, table, start, end, count, ws, we, activeOwner);
-                    
-                    u32 ownerPtr = warp.shfl(meta.x, owner);
-                    u32 ownerStart = warp.shfl(start, owner);
-                    u32 ownerDistance = warp.shfl(distance, owner);
-                    bool survived = false;
-                    u32 target;
-                    u32 newDistance;
-                    if (idx < total)
+                    for (u32 ptr = meta.x + laneID; ptr < meta.y; ptr += WARP_SIZE)
                     {
-                        u32x2 nonzero = nonzeros[ownerPtr + idx - ownerStart];
+                        u32x2 nonzero = nonzeros[ptr];
                         u64 packed = (static_cast<u64>(nonzero.y) << 32) | nonzero.x;
-                        target = static_cast<u32>(packed) & hub.vertexMask;
+                        u32 target = static_cast<u32>(packed) & hub.vertexMask;
                         u32 weight = static_cast<u32>(packed >> hub.vertexBits) & hub.weightMask;
                         u32 bound = static_cast<u32>(packed >> hub.boundShift);
-                        newDistance = ownerDistance + weight;
+                        u32 newDistance = distance + weight;
                         if (bound == hub.noBound || hubDistance == UNSIGNED_MAX || newDistance <= hubDistance + bound)
                         {
-                            survived = true;
+                            if (newDistance < __ldcg(distances + target))
+                            {
+                                atomicOr(dirtyVertices + (target >> 6), (1ull << (target & 63)));
+                                atomicMin(distances + target, newDistance);
+                            }
                         }
-                    }
-                    u32 mask = warp.ballot(survived);
-                    if (survived)
-                    {
-                        survivorBuffer[survivorCount + __popc(mask & ((1u << laneID) - 1))] = {target, newDistance};
-                    }
-                    survivorCount += __popc(mask);
-                    if (survivorCount >= WARP_SIZE)
-                    {
-                        warp.sync();
-                        #ifdef PROFILING
-                        ++relaxedCount;
-                        #endif
-                        u32x2 update = survivorBuffer[laneID];
-                        if (update.y < __ldcg(distances + update.x))
-                        {
-                            atomicOr(dirtyVertices + (update.x >> 6), (1ull << (update.x & 63)));
-                            atomicMin(distances + update.x, update.y);
-                        }
-                        if (WARP_SIZE + laneID < survivorCount) survivorBuffer[laneID] = survivorBuffer[WARP_SIZE + laneID];
-                        survivorCount -= WARP_SIZE;
-                        warp.sync();
                     }
                 }
             }
-            warp.sync();
-            if (laneID < survivorCount)
+            else
             {
-                #ifdef PROFILING
-                ++relaxedCount;
-                #endif
-                u32x2 update = survivorBuffer[laneID];
-                if (update.y < __ldcg(distances + update.x))
+                for (u32 base = warpID * vvPerWarp; base < currQueueSize; base += noWarps * vvPerWarp)
                 {
-                    atomicOr(dirtyVertices + (update.x >> 6), (1ull << (update.x & 63)));
-                    atomicMin(distances + update.x, update.y);
+                    u32 i = UNSIGNED_MAX;
+                    if (laneID < vvPerWarp)
+                    {
+                        u32 j = base + laneID;
+                        i = j < currQueueSize ? j : UNSIGNED_MAX;
+                    }
+
+                    u32 distance;
+                    u32x4 meta;
+                    if (i != UNSIGNED_MAX)
+                    {
+                        u32 virtualID = loadL1normalL2stream(frontier + i);
+                        meta = virtualMeta[virtualID];
+                        distance = __ldcg(distances + meta.z);
+
+                        if (hubDistance != UNSIGNED_MAX)
+                        {
+                            i32 minKey = static_cast<i32>(meta.w);
+                            if (minKey != NO_CUT && minKey > static_cast<i32>(hubDistance) - static_cast<i32>(distance))
+                            {
+                                i = UNSIGNED_MAX;
+                            };
+                        }
+                    }
+
+                    u32 count = i != UNSIGNED_MAX ? meta.y - meta.x : 0;
+                    u32 end = count;
+
+                    #pragma unroll
+                    for (u32 stride = 1; stride < WARP_SIZE; stride <<= 1)
+                    {
+                        u32 from = warp.shfl_up(end, stride);
+                        if (laneID >= stride) end += from;
+                    }
+                    u32 total = warp.shfl(end, WARP_SIZE - 1);
+                    u32 start = end - count;
+
+                    for (u32 ws = 0; ws < total; ws += WARP_SIZE)
+                    {
+                        u32 idx = ws + laneID;
+
+                        u32 owner = findOwner(warp, idx, end);
+                        u32 ownerPtr = warp.shfl(meta.x, owner);
+                        u32 ownerStart = warp.shfl(start, owner);
+                        u32 ownerDistance = warp.shfl(distance, owner);
+                        u32 target;
+                        u32 newDistance;
+                        if (idx < total)
+                        {
+                            u32x2 nonzero = nonzeros[ownerPtr + idx - ownerStart];
+                            u64 packed = (static_cast<u64>(nonzero.y) << 32) | nonzero.x;
+                            target = static_cast<u32>(packed) & hub.vertexMask;
+                            u32 weight = static_cast<u32>(packed >> hub.vertexBits) & hub.weightMask;
+                            u32 bound = static_cast<u32>(packed >> hub.boundShift);
+                            newDistance = ownerDistance + weight;
+                            if (bound == hub.noBound || hubDistance == UNSIGNED_MAX || newDistance <= hubDistance + bound)
+                            {
+                                if (newDistance < __ldcg(distances + target))
+                                {
+                                    atomicOr(dirtyVertices + (target >> 6), (1ull << (target & 63)));
+                                    atomicMin(distances + target, newDistance);
+                                }
+                            }
+                        }
+                    }
                 }
             }
-            survivorCount = 0;
 
             if (threadID == 0)
             {
@@ -1558,13 +1560,11 @@ namespace BellmanFordKernels
                 for (u32 ws = 0; ws < total; ws += WARP_SIZE)
                 {
                     u32 idx = ws + laneID;
-                    u32 we = ws + WARP_SIZE;
-                    bool activeOwner;
 
+                    bool activeOwner = count != 0 && start < (ws + WARP_SIZE) && end > ws;
                     u64 keep = 0;
 
-                    u32 owner = findOwner2(warp, table, start, end, count, ws, we, activeOwner);
-
+                    u32 owner = findOwner(warp, idx, end);
                     u32 ownerBase = warp.shfl(myBase, owner);
                     u64 ownerWord = warp.shfl(word, owner);
                     u32 ownerStart = warp.shfl(start, owner);
@@ -1691,11 +1691,8 @@ namespace BellmanFordKernels
                 for (u32 ws = 0; ws < total; ws += WARP_SIZE)
                 {
                     u32 idx = ws + laneID;
-                    u32 we = ws + WARP_SIZE;
-                    bool activeOwner;
 
-                    u32 owner = findOwner2(warp, table, start, end, count, ws, we, activeOwner);
-
+                    u32 owner = findOwner(warp, idx, end);
                     u32 ownerFirstVirtual = warp.shfl(firstVirtual, owner);
                     u32 ownerStart = warp.shfl(start, owner);
                     if (idx < total)

@@ -6,10 +6,11 @@ run_cluster.sh
 microbenchmarks/build/
 microbenchmarks/__pycache__/
 third_party/
-*.csv
-q/
 *.out
 *.err
 *.txt
 DeltaStepping.cuh
 DeltaSteppingKernels.cuh
+*.csv
+*.pdf
+ablation/

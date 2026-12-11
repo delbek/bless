@@ -1763,14 +1763,13 @@ std::vector<ShortestPathResult> BellmanFord::bellmanFordIntFilteredLazyVirtualFu
 
     auto allocateSharedMemory = [](i32 blockSize) -> size_t
     {
-        return (blockSize / WARP_SIZE) * BellmanFordKernels::SHARED_BYTES_PER_WARP;
+        return 0;
     };
 
     gpuErrchk(cudaFuncSetAttribute(
         kernelPtr,
         cudaFuncAttributePreferredSharedMemoryCarveout,
-        BellmanFordKernels::SHARED_MEMORY_CARVEOUT))
-
+        0))
 
     u32 noWords = (sinkStart + 63) / 64;
     u32 paddedNoWords = ((noWords + 31) / 32) * 32;
