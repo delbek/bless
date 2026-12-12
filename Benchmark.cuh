@@ -230,13 +230,6 @@ f64 Benchmark::run(const Matrix& matrix, const Config& config)
     auto results = bf.bellmanFordIntFilteredLazyVirtualFullCoherentPSteppingV2PersistingMultiSource(sources);
 
     std::cout << "------------------------------------------" << std::endl;
-
-    /*
-    for (unsigned i = 0; i < sources.size(); ++i)
-    {
-        verifyCorrectness(csr->getN(), reference[i].distances, results[i].distances);
-    }
-    */
     
     f64 average = 0;
     for (u32 s = 0; s < sources.size(); ++s)

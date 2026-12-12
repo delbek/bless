@@ -265,13 +265,6 @@ u32* CSR<T>::bfsOrder()
 {
 	auto indegrees = this->computeIndegrees();
 
-	u32 nonSinkPosition = 0;
-	u32 sinkPosition = 0;
-	for (u32 i = 0; i < m_N; ++i)
-	{
-		if (m_RowPtrs[i + 1] != m_RowPtrs[i]) ++sinkPosition;
-	}
-
 	std::vector<u32> bfsOrder;
 	u32 root = 0;
 	u32 maxDegree = 0;
@@ -309,19 +302,17 @@ u32* CSR<T>::bfsOrder()
 
 	u32* inversePermutation = new u32[m_N];
 	std::fill(inversePermutation, inversePermutation + m_N, UNSIGNED_MAX);
-	auto place = [&](u32 i)
-	{
-		if (inversePermutation[i] != UNSIGNED_MAX) return;
-		bool sink = m_RowPtrs[i + 1] == m_RowPtrs[i];
-		inversePermutation[i] = sink ? sinkPosition++ : nonSinkPosition++;
-	};
+	u32 position = 0;
 	for (u32 i: bfsOrder)
 	{
-		place(i);
+		inversePermutation[i] = position++;
 	}
 	for (u32 i = 0; i < m_N; ++i)
 	{
-		place(i);
+		if (inversePermutation[i] == UNSIGNED_MAX)
+		{
+			inversePermutation[i] = position++;
+		}
 	}
 	applyPermutation(inversePermutation);
 

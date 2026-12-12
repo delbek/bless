@@ -6,7 +6,6 @@
 
 namespace BellmanFordKernels
 {
-    constexpr u32 SURVIVOR_CAPACITY = 2 * WARP_SIZE;
     constexpr u32 BIG_PUSH_THRESHOLD = 256;
     constexpr u32 BIG_PUSH_CAPACITY = 65536;
 
@@ -1262,8 +1261,7 @@ namespace BellmanFordKernels
         }
     }
 
-    __global__ void setLandmarkDistances(   const u32 sinkStart,
-                                            const u32 n,
+    __global__ void setLandmarkDistances(   const u32 n,
                                             const u32 source,
                                             const u32* const forwardDistances,
                                             const u32* const backwardDistances,
@@ -1279,7 +1277,7 @@ namespace BellmanFordKernels
         }
         __syncthreads();
 
-        for (u32 i = threadID; i < sinkStart; i += noThreads)
+        for (u32 i = threadID; i < n; i += noThreads)
         {
             u32 dist = UNSIGNED_MAX;
             if (i == source) dist = 0;
@@ -1288,7 +1286,7 @@ namespace BellmanFordKernels
                 for (u32 k = 0; k < LANDMARK_VERTICES; ++k)
                 {
                     u32 sourceToLandmark = sourceToLandmarks[k];
-                    u32 landmarkToMe = forwardDistances[static_cast<u64>(k) * sinkStart + i];
+                    u32 landmarkToMe = forwardDistances[static_cast<u64>(k) * n + i];
                     u32 newDist = sourceToLandmark != UNSIGNED_MAX && landmarkToMe != UNSIGNED_MAX ? sourceToLandmark + landmarkToMe : UNSIGNED_MAX;
                     if (newDist < dist)
                     {
@@ -1337,12 +1335,9 @@ namespace BellmanFordKernels
         #undef laneID
     }
 
-    __global__ void psteppingV2Final(   const u32 noSinkEdges,
-                                        const u32 noWords,
+    __global__ void psteppingV2Final(   const u32 noWords,
                                         const u32x4* const __restrict__ virtualMeta,
                                         const u32x2* const __restrict__ nonzeros,
-                                        const u32* const __restrict__ sinkSources,
-                                        const u32x2* const __restrict__ sinkEdges,
                                         const u32* const __restrict__ realPtrs,
                                         u32* const __restrict__ distances,
                                         u32x2* const __restrict__ topkQueue,
@@ -1732,15 +1727,6 @@ namespace BellmanFordKernels
             ++level;
         }
 
-        for (u32 i = threadID; i < noSinkEdges; i += noThreads)
-        {
-            u32 distance = __ldcg(distances + sinkSources[i]);
-            if (distance != UNSIGNED_MAX)
-            {
-                u32x2 edge = sinkEdges[i];
-                atomicMin(distances + edge.x, distance + edge.y);
-            }
-        }
         #ifdef PROFILING
         grid.sync();
         if (threadID == 0)
