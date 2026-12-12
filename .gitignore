@@ -11,7 +11,5 @@ third_party/
 *.txt
 DeltaStepping.cuh
 DeltaSteppingKernels.cuh
-*.csv
 *.pdf
-ablation/
-ablation2/
+*.csv

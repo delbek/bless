@@ -103,6 +103,7 @@ __device__ __forceinline__ u32 loadL1normalL2stream(const u32* const __restrict_
         : "=r"(value) : "l"(address) : "memory");
     return value;
 }
+
 __device__ __forceinline__ void storeL1normalL2stream(u32* const __restrict__ address, const u32 value)
 {
     asm volatile(
@@ -126,6 +127,7 @@ __device__ __forceinline__ u32 loadL1streamL2normal(const u32* const __restrict_
         : "=r"(value) : "l"(address) : "memory");
     return value;
 }
+
 __device__ __forceinline__ void storeL1streamL2normal(u32* const __restrict__ address, const u32 value)
 {
     asm volatile(

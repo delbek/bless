@@ -122,12 +122,11 @@ void Benchmark::test(const Config& config)
         "com-Friendster.mtx_weighted",
         "GAP-twitter.mtx_weighted",
         "GAP-kron.mtx_weighted",
-        "GAP-urand.mtx_weighted",
         "GAP-web.mtx_weighted",
         "mawi_201512020330.mtx_weighted",
         "it-2004.mtx_weighted",
-        "nlpkkt240.mtx_weighted",
-        "uk-2005.mtx_weighted"
+        "uk-2005.mtx_weighted",
+        "webbase-2001.mtx_weighted"
     };
 
     std::vector<SuiteSparseDownloader::MatrixInfo> matrices;
@@ -189,8 +188,7 @@ f64 Benchmark::run(const Matrix& matrix, const Config& config)
     //
 
     // csr
-    f64 startCSR = omp_get_wtime();
-    std::cout << "CSR construction started." << std::endl;
+    f64 start = omp_get_wtime();
     CSR<V>* csr;
     if (std::filesystem::exists(std::filesystem::path(csrBinaryName)))
     {
@@ -202,13 +200,15 @@ f64 Benchmark::run(const Matrix& matrix, const Config& config)
         csr = new CSR<V>(matrix.filename, matrix.undirected, matrix.binary);
         csr->saveToBinary(csrBinaryName);
     }
-    f64 endCSR = omp_get_wtime();
-    std::cout << "CSR construction completed in: " << endCSR - startCSR << " seconds." << std::endl;
+    std::cout << "CSR construction completed in: " << omp_get_wtime() - start << " seconds." << std::endl;
     //
     
     //csr->createDirectedWeightedGraph(matrix.filename + "_weighted.mtx", 1, 255);
     
+    start = omp_get_wtime();
     u32* inversePermutation = csr->bfsOrder();
+    std::cout << "Reordering completed in: " << omp_get_wtime() - start << " seconds." << std::endl;
+
     u32* permutation = new u32[csr->getN()];
     for (u32 old = 0; old < csr->getN(); ++old)
     {
@@ -219,9 +219,10 @@ f64 Benchmark::run(const Matrix& matrix, const Config& config)
     {
         throw std::runtime_error("No valid source was found.");
     }
-    
-    csr->sortAdjById();
+
+    start = omp_get_wtime();
     csr->createVirtualGraph(32);
+    std::cout << "Virtual graph constructed in: " << omp_get_wtime() - start << " seconds." << std::endl;
 
     BellmanFord bf(csr);
  

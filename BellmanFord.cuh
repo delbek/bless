@@ -1968,6 +1968,7 @@ std::vector<ShortestPathResult> BellmanFord::bellmanFordIntFilteredLazyVirtualFu
     // hub setup
     if (boundBits >= BellmanFordKernels::MIN_BOUND_BITS)
     {
+        f64 start = omp_get_wtime();
         std::vector<u32> samples(BellmanFordKernels::SAMPLES, 0);
         samples[0] = outHub;
         for (u32 k = 1; k < BellmanFordKernels::SAMPLES; ++k)
@@ -2016,7 +2017,10 @@ std::vector<ShortestPathResult> BellmanFord::bellmanFordIntFilteredLazyVirtualFu
         u32 noLandmarkCandidates = std::min(BellmanFordKernels::LANDMARK_CANDIDATES, noCandidates);
         std::vector<u32> order(noCandidates);
         for (u32 h = 0; h < noCandidates; ++h) order[h] = h;
-        std::partial_sort(order.begin(), order.begin() + noLandmarkCandidates, order.end(), [&](u32 a, u32 b) { return scores[a] < scores[b]; });
+        std::partial_sort(order.begin(), order.begin() + noLandmarkCandidates, order.end(), [&](u32 a, u32 b)
+        {
+            return scores[a] < scores[b];
+        });
 
         std::vector<u32> landmarkVertices;
         if (trainingSamples.empty() || noLandmarkCandidates <= BellmanFordKernels::LANDMARK_VERTICES)
@@ -2174,6 +2178,7 @@ std::vector<ShortestPathResult> BellmanFord::bellmanFordIntFilteredLazyVirtualFu
         std::cout << "Hub: " << hubVertex << std::endl;
 
         toHub = std::move(hubBackwardDistances);
+        std::cout << "Hub setup completed in: " << omp_get_wtime() - start << " seconds." << std::endl;
     }
     // hub setup
 

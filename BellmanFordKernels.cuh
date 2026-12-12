@@ -17,10 +17,10 @@ namespace BellmanFordKernels
     constexpr u32 PERSISTENT_WINDOW_MIB = 28;
 
     constexpr i32 NO_CUT = INT_MIN;
-    constexpr u32 SAMPLES = 16;
+    constexpr u32 SAMPLES = 8;
     constexpr u32 HUB_CANDIDATES = 4096;
-    constexpr u32 LANDMARK_VERTICES = 16;
-    constexpr u32 LANDMARK_CANDIDATES = 128;
+    constexpr u32 LANDMARK_VERTICES = 8;
+    constexpr u32 LANDMARK_CANDIDATES = 64;
     constexpr u32 LANDMARK_SAMPLE_SHIFT = 20;
     constexpr u32 HUB_SCORE_CAP = 0x3FFFFFFF;
     constexpr u32 MIN_BOUND_BITS = 4;
@@ -1430,6 +1430,9 @@ namespace BellmanFordKernels
                         u32 newDistance = distance + weight;
                         if (bound == hub.noBound || hubDistance == UNSIGNED_MAX || newDistance <= hubDistance + bound)
                         {
+                            #ifdef PROFILING
+                            ++relaxedCount;
+                            #endif
                             if (newDistance < __ldcg(distances + target))
                             {
                                 atomicOr(dirtyVertices + (target >> 6), (1ull << (target & 63)));
@@ -1500,6 +1503,9 @@ namespace BellmanFordKernels
                             newDistance = ownerDistance + weight;
                             if (bound == hub.noBound || hubDistance == UNSIGNED_MAX || newDistance <= hubDistance + bound)
                             {
+                                #ifdef PROFILING
+                                ++relaxedCount;
+                                #endif
                                 if (newDistance < __ldcg(distances + target))
                                 {
                                     atomicOr(dirtyVertices + (target >> 6), (1ull << (target & 63)));
