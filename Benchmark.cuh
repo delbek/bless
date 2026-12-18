@@ -206,7 +206,15 @@ f64 Benchmark::run(const Matrix& matrix, const Config& config)
     //csr->createDirectedWeightedGraph(matrix.filename + "_weighted.mtx", 1, 255);
     
     start = omp_get_wtime();
-    u32* inversePermutation = csr->bfsOrder();
+    u32* inversePermutation;
+    if (!LIGHTWEIGHT_PREPROCESSING)
+    {
+        inversePermutation = csr->bfsOrder();
+    }
+    else
+    {
+        inversePermutation = csr->naturalOrder();
+    }
     std::cout << "Reordering completed in: " << omp_get_wtime() - start << " seconds." << std::endl;
 
     u32* permutation = new u32[csr->getN()];

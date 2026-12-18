@@ -1,15 +1,11 @@
 .vscode/
 build/
-articles/
 res/
 run_cluster.sh
-microbenchmarks/build/
-microbenchmarks/__pycache__/
-third_party/
 *.out
 *.err
 *.txt
-DeltaStepping.cuh
-DeltaSteppingKernels.cuh
+ablation/
+great_sources/
 *.pdf
 *.csv

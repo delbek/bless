@@ -1656,11 +1656,20 @@ std::vector<ShortestPathResult> BellmanFord::bellmanFordIntFilteredLazyVirtualFu
     u32* realPtrs = csr->getRealPtrs();
     u32 virtualN = csr->getVirtualN();
 
+    auto indegrees = csr->computeIndegrees();
+
     u32 outMaxDegree = 0;
-    u32 outHub = 0;
+    u32 outHub;
+    u32 inMaxDegree = 0;
+    u32 inHub;
     for (u32 i = 0; i < n; ++i)
     {
         u32 degree = rowPtrs[i + 1] - rowPtrs[i];
+        if (indegrees[i].second > inMaxDegree)
+        {
+            inMaxDegree = indegrees[i].second;
+            inHub = i;
+        }
         if (degree > outMaxDegree)
         {
             outMaxDegree = degree;
@@ -1969,156 +1978,178 @@ std::vector<ShortestPathResult> BellmanFord::bellmanFordIntFilteredLazyVirtualFu
     if (boundBits >= BellmanFordKernels::MIN_BOUND_BITS)
     {
         f64 start = omp_get_wtime();
-        std::vector<u32> samples(BellmanFordKernels::SAMPLES, 0);
-        samples[0] = outHub;
-        for (u32 k = 1; k < BellmanFordKernels::SAMPLES; ++k)
+        u32 hubVertex;
+        std::vector<u32> hubDistances(n);
+        if (!LIGHTWEIGHT_PREPROCESSING)
         {
-            u32 u = rand(0, n - 1, 42);
-            samples[k] = u;
-        }
-
-        auto indegrees = csr->computeIndegrees();
-        u32 noCandidates = std::min(BellmanFordKernels::HUB_CANDIDATES, n);
-        std::vector<u32> candidates(n);
-        for (u32 u = 0; u < n; ++u) candidates[u] = u;
-        std::partial_sort(candidates.begin(), candidates.begin() + noCandidates, candidates.end(), [&](u32 a, u32 b)
-        {
-            return indegrees[a].second != indegrees[b].second ? indegrees[a].second > indegrees[b].second : a < b;
-        });
-        candidates.resize(noCandidates);
-        std::vector<u64> scores(noCandidates, 0);
-        std::vector<u32> sampleDistances(n);
-        u32 sampleStride = std::max(1u, n >> BellmanFordKernels::LANDMARK_SAMPLE_SHIFT);
-        u32 noLandmarkSamples = (n + sampleStride - 1) / sampleStride;
-        std::vector<std::vector<u32>> trainingSamples; // [t][j] d(t, j * sampleStride) | SAMPLES x noLandmarkSamples
-        std::vector<std::vector<u32>> trainingToCandidate; // [t][h] d(t, candidates[h]) | SAMPLES X HUB_CANDIDATES
-        for (u32 sample: samples)
-        {
-            solve(sample);
-            gpuErrchk(cudaMemcpy(sampleDistances.data(), d_Distances, sizeof(u32) * n, cudaMemcpyDeviceToHost))
-            for (u32 h = 0; h < noCandidates; ++h)
+            std::vector<u32> samples(BellmanFordKernels::SAMPLES, 0);
+            samples[0] = outHub;
+            for (u32 k = 1; k < BellmanFordKernels::SAMPLES; ++k)
             {
-                scores[h] += std::min(sampleDistances[candidates[h]], BellmanFordKernels::HUB_SCORE_CAP);
+                u32 u = rand(0, n - 1, 42);
+                samples[k] = u;
             }
-            u64 reached = 0;
-            #pragma omp parallel for num_threads(omp_get_max_threads()) schedule(static, 65536) reduction(+ : reached)
-            for (u32 i = 0; i < n; ++i) reached += (sampleDistances[i] != UNSIGNED_MAX);
-            if (reached * 4 > n)
+
+            auto indegrees = csr->computeIndegrees();
+            u32 noCandidates = std::min(BellmanFordKernels::HUB_CANDIDATES, n);
+            std::vector<u32> candidates(n);
+            for (u32 u = 0; u < n; ++u) candidates[u] = u;
+            std::partial_sort(candidates.begin(), candidates.begin() + noCandidates, candidates.end(), [&](u32 a, u32 b)
             {
-                std::vector<u32> truth(noLandmarkSamples);
-                for (u32 j = 0; j < noLandmarkSamples; ++j) truth[j] = sampleDistances[j * sampleStride];
-                trainingSamples.emplace_back(std::move(truth));
-                std::vector<u32> toCandidates(noCandidates);
-                for (u32 h = 0; h < noCandidates; ++h) toCandidates[h] = sampleDistances[candidates[h]];
-                trainingToCandidate.emplace_back(std::move(toCandidates));
+                return indegrees[a].second != indegrees[b].second ? indegrees[a].second > indegrees[b].second : a < b;
+            });
+            candidates.resize(noCandidates);
+            std::vector<u64> scores(noCandidates, 0);
+            std::vector<u32> sampleDistances(n);
+            u32 sampleStride = std::max(1u, n >> BellmanFordKernels::LANDMARK_SAMPLE_SHIFT);
+            u32 noLandmarkSamples = (n + sampleStride - 1) / sampleStride;
+            std::vector<std::vector<u32>> trainingSamples; // [t][j] d(t, j * sampleStride) | SAMPLES x noLandmarkSamples
+            std::vector<std::vector<u32>> trainingToCandidate; // [t][h] d(t, candidates[h]) | SAMPLES X HUB_CANDIDATES
+            for (u32 sample: samples)
+            {
+                solve(sample);
+                gpuErrchk(cudaMemcpy(sampleDistances.data(), d_Distances, sizeof(u32) * n, cudaMemcpyDeviceToHost))
+                for (u32 h = 0; h < noCandidates; ++h)
+                {
+                    scores[h] += std::min(sampleDistances[candidates[h]], BellmanFordKernels::HUB_SCORE_CAP);
+                }
+                u64 reached = 0;
+                #pragma omp parallel for num_threads(omp_get_max_threads()) schedule(static, 65536) reduction(+ : reached)
+                for (u32 i = 0; i < n; ++i) reached += (sampleDistances[i] != UNSIGNED_MAX);
+                if (reached * 4 > n)
+                {
+                    std::vector<u32> truth(noLandmarkSamples);
+                    for (u32 j = 0; j < noLandmarkSamples; ++j) truth[j] = sampleDistances[j * sampleStride];
+                    trainingSamples.emplace_back(std::move(truth));
+                    std::vector<u32> toCandidates(noCandidates);
+                    for (u32 h = 0; h < noCandidates; ++h) toCandidates[h] = sampleDistances[candidates[h]];
+                    trainingToCandidate.emplace_back(std::move(toCandidates));
+                }
             }
-        }
 
-        u32 noLandmarkCandidates = std::min(BellmanFordKernels::LANDMARK_CANDIDATES, noCandidates);
-        std::vector<u32> order(noCandidates);
-        for (u32 h = 0; h < noCandidates; ++h) order[h] = h;
-        std::partial_sort(order.begin(), order.begin() + noLandmarkCandidates, order.end(), [&](u32 a, u32 b)
-        {
-            return scores[a] < scores[b];
-        });
+            u32 noLandmarkCandidates = std::min(BellmanFordKernels::LANDMARK_CANDIDATES, noCandidates);
+            std::vector<u32> order(noCandidates);
+            for (u32 h = 0; h < noCandidates; ++h) order[h] = h;
+            std::partial_sort(order.begin(), order.begin() + noLandmarkCandidates, order.end(), [&](u32 a, u32 b)
+            {
+                return scores[a] < scores[b];
+            });
 
-        std::vector<u32> landmarkVertices;
-        if (trainingSamples.empty() || noLandmarkCandidates <= BellmanFordKernels::LANDMARK_VERTICES)
-        {
-            for (u32 c = 0; c < noLandmarkCandidates; ++c) landmarkVertices.emplace_back(candidates[order[c]]);
+            std::vector<u32> landmarkVertices;
+            if (trainingSamples.empty() || noLandmarkCandidates <= BellmanFordKernels::LANDMARK_VERTICES)
+            {
+                for (u32 c = 0; c < noLandmarkCandidates; ++c) landmarkVertices.emplace_back(candidates[order[c]]);
+            }
+            else
+            {
+                u32 noTraining = trainingSamples.size();
+                std::vector<std::vector<u32>> candidateSamples(noLandmarkCandidates, std::vector<u32>(noLandmarkSamples)); // [c][j] d(c, j * sampleStride) | LANDMARK_VERTICES x noLandmarkSamples
+                for (u32 c = 0; c < noLandmarkCandidates; ++c)
+                {
+                    solve(candidates[order[c]]);
+                    gpuErrchk(cudaMemcpy(sampleDistances.data(), d_Distances, sizeof(u32) * n, cudaMemcpyDeviceToHost))
+                    for (u32 j = 0; j < noLandmarkSamples; ++j) candidateSamples[c][j] = sampleDistances[j * sampleStride];
+                }
+                std::vector<std::vector<u32>> coverage(noTraining, std::vector<u32>(noLandmarkSamples, UNSIGNED_MAX)); // [t][j] best bound so far | SAMPLES x noLandmarkSamples
+                std::vector<bool> used(noLandmarkCandidates, false);
+                for (u32 step = 0; step < BellmanFordKernels::LANDMARK_VERTICES; ++step)
+                {
+                    u64 bestScore = ~0ull;
+                    u32 best = 0;
+                    for (u32 c = 0; c < noLandmarkCandidates; ++c)
+                    {
+                        if (used[c]) continue;
+                        u64 score = 0;
+                        for (u32 t = 0; t < noTraining; ++t)
+                        {
+                            u32 toCandidate = trainingToCandidate[t][order[c]];
+                            const u32* fromCandidate = candidateSamples[c].data();
+                            const u32* truth = trainingSamples[t].data();
+                            const u32* bound = coverage[t].data();
+                            #pragma omp parallel for num_threads(omp_get_max_threads()) schedule(static, 65536) reduction(+ : score)
+                            for (u32 j = 0; j < noLandmarkSamples; ++j)
+                            {
+                                if (truth[j] == UNSIGNED_MAX) continue;
+                                u32 b = bound[j];
+                                if (toCandidate != UNSIGNED_MAX && fromCandidate[j] != UNSIGNED_MAX) b = std::min(b, toCandidate + fromCandidate[j]);
+                                score += std::min<u32>(b - truth[j], truth[j]);
+                            }
+                        }
+                        if (score < bestScore)
+                        {
+                            bestScore = score;
+                            best = c;
+                        }
+                    }
+                    used[best] = true;
+                    landmarkVertices.emplace_back(candidates[order[best]]);
+                    for (u32 t = 0; t < noTraining; ++t)
+                    {
+                        u32 toCandidate = trainingToCandidate[t][order[best]];
+                        if (toCandidate == UNSIGNED_MAX) continue;
+                        for (u32 j = 0; j < noLandmarkSamples; ++j)
+                        {
+                            if (candidateSamples[best][j] != UNSIGNED_MAX) coverage[t][j] = std::min<u32>(coverage[t][j], toCandidate + candidateSamples[best][j]);
+                        }
+                    }
+                }
+            }
+            for (u32 found = landmarkVertices.size(); landmarkVertices.size() < BellmanFordKernels::LANDMARK_VERTICES;)
+            {
+                landmarkVertices.emplace_back(landmarkVertices[landmarkVertices.size() % found]);
+            }
+
+            hubVertex = landmarkVertices[0];
+            std::cout << "Landmarks:";
+            for (u32 landmarkVertex: landmarkVertices) std::cout << " " << landmarkVertex;
+            std::cout << std::endl;
+
+            for (u32 landmarkNo = 0; landmarkNo < BellmanFordKernels::LANDMARK_VERTICES; ++landmarkNo)
+            {
+                u32 landmarkVertex = landmarkVertices[landmarkNo];
+                solve(landmarkVertex);
+                std::vector<u32> forwardDistances(n);
+                gpuErrchk(cudaMemcpy(forwardDistances.data(), d_Distances, sizeof(u32) * n, cudaMemcpyDeviceToHost))
+                std::vector<u32> backwardDistances(n);
+                allToHub(landmarkVertex, backwardDistances);
+                if (landmarkNo == 0)
+                {
+                    hubDistances = std::move(forwardDistances);
+                    toHub = std::move(backwardDistances);
+                    for (u32 i = 0; i < n; ++i)
+                    {
+                        u64 bidx = static_cast<u64>(i) * BellmanFordKernels::LANDMARK_VERTICES + landmarkNo;
+                        backwardLandmarks[bidx] = toHub[i];
+                        u64 fidx = landmarkNo * static_cast<u64>(n) + i;
+                        forwardLandmarks[fidx] = hubDistances[i];
+                    }
+                }
+                else
+                {
+                    for (u32 i = 0; i < n; ++i)
+                    {
+                        u64 bidx = static_cast<u64>(i) * BellmanFordKernels::LANDMARK_VERTICES + landmarkNo;
+                        backwardLandmarks[bidx] = backwardDistances[i];
+                        u64 fidx = landmarkNo * static_cast<u64>(n) + i;
+                        forwardLandmarks[fidx] = forwardDistances[i];
+                    }
+                }
+            }
+            gpuErrchk(cudaMalloc(&d_ForwardLandmarks, sizeof(u32) * static_cast<u64>(n) * BellmanFordKernels::LANDMARK_VERTICES))
+            gpuErrchk(cudaMalloc(&d_BackwardLandmarks, sizeof(u32) * static_cast<u64>(n) * BellmanFordKernels::LANDMARK_VERTICES))
+            gpuErrchk(cudaMemcpy(d_ForwardLandmarks, forwardLandmarks, sizeof(u32) * static_cast<u64>(n) * BellmanFordKernels::LANDMARK_VERTICES, cudaMemcpyHostToDevice))
+            gpuErrchk(cudaMemcpy(d_BackwardLandmarks, backwardLandmarks, sizeof(u32) * static_cast<u64>(n) * BellmanFordKernels::LANDMARK_VERTICES, cudaMemcpyHostToDevice))
+            landmarksActive = true;
         }
         else
         {
-            u32 noTraining = trainingSamples.size();
-            std::vector<std::vector<u32>> candidateSamples(noLandmarkCandidates, std::vector<u32>(noLandmarkSamples)); // [c][j] d(c, j * sampleStride) | LANDMARK_VERTICES x noLandmarkSamples
-            for (u32 c = 0; c < noLandmarkCandidates; ++c)
-            {
-                solve(candidates[order[c]]);
-                gpuErrchk(cudaMemcpy(sampleDistances.data(), d_Distances, sizeof(u32) * n, cudaMemcpyDeviceToHost))
-                for (u32 j = 0; j < noLandmarkSamples; ++j) candidateSamples[c][j] = sampleDistances[j * sampleStride];
-            }
-            std::vector<std::vector<u32>> coverage(noTraining, std::vector<u32>(noLandmarkSamples, UNSIGNED_MAX)); // [t][j] best bound so far | SAMPLES x noLandmarkSamples
-            std::vector<bool> used(noLandmarkCandidates, false);
-            for (u32 step = 0; step < BellmanFordKernels::LANDMARK_VERTICES; ++step)
-            {
-                u64 bestScore = ~0ull;
-                u32 best = 0;
-                for (u32 c = 0; c < noLandmarkCandidates; ++c)
-                {
-                    if (used[c]) continue;
-                    u64 score = 0;
-                    for (u32 t = 0; t < noTraining; ++t)
-                    {
-                        u32 toCandidate = trainingToCandidate[t][order[c]];
-                        const u32* fromCandidate = candidateSamples[c].data();
-                        const u32* truth = trainingSamples[t].data();
-                        const u32* bound = coverage[t].data();
-                        #pragma omp parallel for num_threads(omp_get_max_threads()) schedule(static, 65536) reduction(+ : score)
-                        for (u32 j = 0; j < noLandmarkSamples; ++j)
-                        {
-                            if (truth[j] == UNSIGNED_MAX) continue;
-                            u32 b = bound[j];
-                            if (toCandidate != UNSIGNED_MAX && fromCandidate[j] != UNSIGNED_MAX) b = std::min(b, toCandidate + fromCandidate[j]);
-                            score += std::min<u32>(b - truth[j], truth[j]);
-                        }
-                    }
-                    if (score < bestScore)
-                    {
-                        bestScore = score;
-                        best = c;
-                    }
-                }
-                used[best] = true;
-                landmarkVertices.emplace_back(candidates[order[best]]);
-                for (u32 t = 0; t < noTraining; ++t)
-                {
-                    u32 toCandidate = trainingToCandidate[t][order[best]];
-                    if (toCandidate == UNSIGNED_MAX) continue;
-                    for (u32 j = 0; j < noLandmarkSamples; ++j)
-                    {
-                        if (candidateSamples[best][j] != UNSIGNED_MAX) coverage[t][j] = std::min<u32>(coverage[t][j], toCandidate + candidateSamples[best][j]);
-                    }
-                }
-            }
-        }
-        for (u32 found = landmarkVertices.size(); landmarkVertices.size() < BellmanFordKernels::LANDMARK_VERTICES;)
-        {
-            landmarkVertices.emplace_back(landmarkVertices[landmarkVertices.size() % found]);
-        }
-        
-        u32 hubVertex = landmarkVertices[0];
-        std::cout << "Landmarks:";
-        for (u32 landmarkVertex: landmarkVertices) std::cout << " " << landmarkVertex;
-        std::cout << std::endl;
-
-        std::vector<u32> hubDistances(n);
-        std::vector<u32> hubBackwardDistances;
-        for (u32 landmarkNo = 0; landmarkNo < BellmanFordKernels::LANDMARK_VERTICES; ++landmarkNo)
-        {
-            u32 landmarkVertex = landmarkVertices[landmarkNo];
-            solve(landmarkVertex);
-            std::vector<u32> forwardDistances(n);
-            gpuErrchk(cudaMemcpy(forwardDistances.data(), d_Distances, sizeof(u32) * n, cudaMemcpyDeviceToHost))
+            hubVertex = inHub;
+            solve(hubVertex);
+            gpuErrchk(cudaMemcpy(hubDistances.data(), d_Distances, sizeof(u32) * n, cudaMemcpyDeviceToHost))
             std::vector<u32> backwardDistances(n);
-            allToHub(landmarkVertex, backwardDistances);
-            if (landmarkNo == 0)
-            {
-                gpuErrchk(cudaMemcpy(hubDistances.data(), d_Distances, sizeof(u32) * n, cudaMemcpyDeviceToHost))
-                hubBackwardDistances = backwardDistances;
-            }
-            for (u32 i = 0; i < n; ++i)
-            {
-                u64 bidx = static_cast<u64>(i) * BellmanFordKernels::LANDMARK_VERTICES + landmarkNo;
-                backwardLandmarks[bidx] = backwardDistances[i];
-                u64 fidx = landmarkNo * static_cast<u64>(n) + i;
-                forwardLandmarks[fidx] = forwardDistances[i];
-            }
+            allToHub(hubVertex, backwardDistances);
+            toHub = std::move(backwardDistances);
         }
-        gpuErrchk(cudaMalloc(&d_ForwardLandmarks, sizeof(u32) * static_cast<u64>(n) * BellmanFordKernels::LANDMARK_VERTICES))
-        gpuErrchk(cudaMalloc(&d_BackwardLandmarks, sizeof(u32) * static_cast<u64>(n) * BellmanFordKernels::LANDMARK_VERTICES))
-        gpuErrchk(cudaMemcpy(d_ForwardLandmarks, forwardLandmarks, sizeof(u32) * static_cast<u64>(n) * BellmanFordKernels::LANDMARK_VERTICES, cudaMemcpyHostToDevice))
-        gpuErrchk(cudaMemcpy(d_BackwardLandmarks, backwardLandmarks, sizeof(u32) * static_cast<u64>(n) * BellmanFordKernels::LANDMARK_VERTICES, cudaMemcpyHostToDevice))
-        landmarksActive = true;
 
         auto KEY = [&](const u32x2& edge) -> i32
         {
@@ -2175,9 +2206,8 @@ std::vector<ShortestPathResult> BellmanFord::bellmanFordIntFilteredLazyVirtualFu
         gpuErrchk(cudaMemcpy(d_VirtualMinKeys, virtualMinKeys.data(), sizeof(i32) * virtualN, cudaMemcpyHostToDevice))
         gpuErrchk(cudaMemcpy(d_VirtualMeta, virtualMeta.data(), sizeof(u32x4) * virtualN, cudaMemcpyHostToDevice))
         gpuErrchk(cudaMemcpy(d_RealMinKeys, realMinKeys.data(), sizeof(i32) * n, cudaMemcpyHostToDevice))
-        std::cout << "Hub: " << hubVertex << std::endl;
 
-        toHub = std::move(hubBackwardDistances);
+        std::cout << "Hub: " << hubVertex << std::endl;
         std::cout << "Hub setup completed in: " << omp_get_wtime() - start << " seconds." << std::endl;
     }
     // hub setup
@@ -2211,8 +2241,12 @@ std::vector<ShortestPathResult> BellmanFord::bellmanFordIntFilteredLazyVirtualFu
     gpuErrchk(cudaFree(d_RealMinKeys))
     gpuErrchk(cudaFree(d_ActiveCount))
     gpuErrchk(cudaFree(d_FrontierCount))
-    gpuErrchk(cudaFree(d_ForwardLandmarks))
-    gpuErrchk(cudaFree(d_BackwardLandmarks))
+
+    if (landmarksActive)
+    {
+        gpuErrchk(cudaFree(d_ForwardLandmarks))
+        gpuErrchk(cudaFree(d_BackwardLandmarks))
+    }
 
     delete[] forwardLandmarks;
     delete[] backwardLandmarks;

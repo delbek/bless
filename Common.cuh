@@ -20,11 +20,12 @@ using namespace cooperative_groups;
 #define UNSIGNED_MAX 4294967295
 #define UNSIGNED_LONG_MAX 18446744073709551615
 //#define PROFILING
+constexpr u8 LIGHTWEIGHT_PREPROCESSING = false;
 constexpr u32 PREFETCH_RANGE = 8;
 constexpr u32 PERSISTENT_CACHE_SIZE = 28; // in mb
 constexpr u32 MAX_QUEUE_SIZE = 1048576;
 constexpr u32 MAX_FACTOR = 16;
-constexpr u32 ALLOCATION_SIZE = 33554432;
+constexpr u32 ALLOCATION_SIZE = MAX_QUEUE_SIZE * 3;
 constexpr u32 NUM_QUEUES = 16;
 constexpr u32 SWITCHING_BOUND = MAX_QUEUE_SIZE;
 

@@ -38,6 +38,7 @@ public:
 	u32* outdegreeOrder(bool ascending = true);
 	u32* indegreeOrder(bool ascending = true);
 	u32* bfsOrder();
+	u32* naturalOrder();
 	void sortAdjByWeight(bool ascending = true);
 	void sortAdjById(bool ascending = true);
 	void sortAdjByIndegree(bool ascending = true);
@@ -320,6 +321,18 @@ u32* CSR<T>::bfsOrder()
 }
 
 template <class T>
+u32* CSR<T>::naturalOrder()
+{
+	u32* inversePermutation = new u32[m_N];
+	for (u32 i = 0; i < m_N; ++i)
+	{
+		inversePermutation[i] = i;
+	}
+
+	return inversePermutation;
+}
+
+template <class T>
 bool CSR<T>::permutationCheck(u32* inversePermutation)
 {
 	bool* check = new bool[m_N];
@@ -511,9 +524,11 @@ void CSR<T>::createVirtualGraph(u32 maxDegree)
 	m_RealPtrs = new u32[m_N + 1]();
 
 	u32 maxVirtual = 0;
+	u32 outHubDegree = 0;
 	u32 vid = 0;
 	for (u32 i = 0; i < m_N; ++i)
 	{
+		outHubDegree = std::max(outHubDegree, m_RowPtrs[i + 1] - m_RowPtrs[i]);
 		if (m_RowPtrs[i] == m_RowPtrs[i + 1])
 		{
 			m_RealPtrs[i + 1] = m_RealPtrs[i];
@@ -539,6 +554,7 @@ void CSR<T>::createVirtualGraph(u32 maxDegree)
 		m_RealPtrs[i + 1] = m_RealPtrs[i] + noVirtual;
 	}
 
+	std::cout << "Max out degree: " << outHubDegree << std::endl;
 	std::cout << "Highest virtual vertices assigned to any real vertex: " << maxVirtual << std::endl;
 
 	for (u32 i = 0; i < m_VirtualN; ++i)
