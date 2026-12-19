@@ -5,7 +5,7 @@ run_cluster.sh
 *.out
 *.err
 *.txt
-ablation/
 great_sources/
 *.pdf
 *.csv
+paper/

@@ -1392,7 +1392,7 @@ namespace BellmanFordKernels
             }
             else
             {
-                if (ac > ADAPT_RATIO * TOPK_QUEUE_SIZE && 2u * TOPK_QUEUE_SIZE <= TOPK_MAX_QUEUE_SIZE) TOPK_QUEUE_SIZE <<= 1;
+                if (ac > ADAPT_RATIO * TOPK_QUEUE_SIZE && (TOPK_QUEUE_SIZE << 1) <= TOPK_MAX_QUEUE_SIZE) TOPK_QUEUE_SIZE <<= 1;
                 else if (ac < (TOPK_QUEUE_SIZE >> 1) && (TOPK_QUEUE_SIZE >> 1) >= TOPK_BASE_QUEUE_SIZE) TOPK_QUEUE_SIZE >>= 1;
             }
             
