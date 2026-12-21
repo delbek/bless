@@ -1340,7 +1340,7 @@ namespace BellmanFordKernels
                                         const u32x2* const __restrict__ nonzeros,
                                         const u32* const __restrict__ realPtrs,
                                         u32* const __restrict__ distances,
-                                        u32x2* const __restrict__ topkQueue,
+                                        u64* const __restrict__ topkQueue,
                                         u32* const __restrict__ frontier,
                                         u32* const __restrict__ frontierInitialSize,
                                         u32* const __restrict__ frontierNextSize,
@@ -1589,10 +1589,10 @@ namespace BellmanFordKernels
                             auto coalesced = coalesced_threads();
                             u32 hashed = hash(i, level);
                             u32 slotid = (((reduce(coalesced, hashed, bit_xor<u32>()) + coalesced.thread_rank())) & (TOPK_QUEUE_SIZE - 1));
-                            u32x2 slot = topkQueue[slotid];
-                            if (distance < slot.x)
+                            u64 slot = topkQueue[slotid];
+                            if (distance < static_cast<u32>(slot))
                             {
-                                topkQueue[slotid] = {distance, i};
+                                topkQueue[slotid] = (static_cast<u64>(i) << 32) | distance;
                             }
                         }
                     }
@@ -1617,11 +1617,12 @@ namespace BellmanFordKernels
             {
                 u32 firstVirtual = 0;
                 u32 count = 0;
-                u32x2 slot = topkQueue[i];
+                u64 entry = topkQueue[i];
+                u32x2 slot = {static_cast<u32>(entry), static_cast<u32>(entry >> 32)};
                 if (slot.y != UNSIGNED_MAX)
                 {
                     ++fc;
-                    topkQueue[i] = {UNSIGNED_MAX, UNSIGNED_MAX};
+                    topkQueue[i] = UNSIGNED_LONG_MAX;
                     atomicAnd(dirtyVertices + (slot.y >> 6), ~(1ull << (slot.y & 63)));
 
                     firstVirtual = loadL1bypassL2stream(realPtrs + slot.y);

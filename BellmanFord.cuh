@@ -1751,7 +1751,7 @@ std::vector<ShortestPathResult> BellmanFord::bellmanFordIntFilteredLazyVirtualFu
     u32x2* d_Nonzeros;
     u32* d_RealPtrs;
     u32* d_Distances;
-    u32x2* d_TopkQueue;
+    u64* d_TopkQueue;
     u32* d_Frontier;
     u32* d_FrontierInitialSize;
     u32* d_FrontierNextSize;
@@ -1768,8 +1768,8 @@ std::vector<ShortestPathResult> BellmanFord::bellmanFordIntFilteredLazyVirtualFu
     gpuErrchk(cudaMalloc(&d_VirtualMeta, sizeof(u32x4) * virtualN))
     gpuErrchk(cudaMalloc(&d_Nonzeros, sizeof(u32x2) * nnz))
     gpuErrchk(cudaMalloc(&d_RealPtrs, sizeof(u32) * (n + 1)))
-    gpuErrchk(cudaMalloc(&d_TopkQueue, sizeof(u32x2) * BellmanFordKernels::TOPK_MAX_QUEUE_SIZE))
-    gpuErrchk(cudaMemset(d_TopkQueue, 0xFF, sizeof(u32x2) * BellmanFordKernels::TOPK_MAX_QUEUE_SIZE))
+    gpuErrchk(cudaMalloc(&d_TopkQueue, sizeof(u64) * BellmanFordKernels::TOPK_MAX_QUEUE_SIZE))
+    gpuErrchk(cudaMemset(d_TopkQueue, 0xFF, sizeof(u64) * BellmanFordKernels::TOPK_MAX_QUEUE_SIZE))
     gpuErrchk(cudaMalloc(&d_Frontier, sizeof(u32) * virtualN))
     gpuErrchk(cudaMalloc(&d_FrontierInitialSize, sizeof(u32)))
     gpuErrchk(cudaMalloc(&d_FrontierNextSize, sizeof(u32)))
@@ -2104,6 +2104,7 @@ std::vector<ShortestPathResult> BellmanFord::bellmanFordIntFilteredLazyVirtualFu
             for (u32 landmarkVertex: landmarkVertices) std::cout << " " << landmarkVertex;
             std::cout << std::endl;
 
+            std::vector<u32> hubBackwardDistances;
             for (u32 landmarkNo = 0; landmarkNo < BellmanFordKernels::LANDMARK_VERTICES; ++landmarkNo)
             {
                 u32 landmarkVertex = landmarkVertices[landmarkNo];
@@ -2115,11 +2116,11 @@ std::vector<ShortestPathResult> BellmanFord::bellmanFordIntFilteredLazyVirtualFu
                 if (landmarkNo == 0)
                 {
                     hubDistances = std::move(forwardDistances);
-                    toHub = std::move(backwardDistances);
+                    hubBackwardDistances = std::move(backwardDistances);
                     for (u32 i = 0; i < n; ++i)
                     {
                         u64 bidx = static_cast<u64>(i) * BellmanFordKernels::LANDMARK_VERTICES + landmarkNo;
-                        backwardLandmarks[bidx] = toHub[i];
+                        backwardLandmarks[bidx] = hubBackwardDistances[i];
                         u64 fidx = landmarkNo * static_cast<u64>(n) + i;
                         forwardLandmarks[fidx] = hubDistances[i];
                     }
@@ -2135,6 +2136,7 @@ std::vector<ShortestPathResult> BellmanFord::bellmanFordIntFilteredLazyVirtualFu
                     }
                 }
             }
+            toHub = std::move(hubBackwardDistances);
             gpuErrchk(cudaMalloc(&d_ForwardLandmarks, sizeof(u32) * static_cast<u64>(n) * BellmanFordKernels::LANDMARK_VERTICES))
             gpuErrchk(cudaMalloc(&d_BackwardLandmarks, sizeof(u32) * static_cast<u64>(n) * BellmanFordKernels::LANDMARK_VERTICES))
             gpuErrchk(cudaMemcpy(d_ForwardLandmarks, forwardLandmarks, sizeof(u32) * static_cast<u64>(n) * BellmanFordKernels::LANDMARK_VERTICES, cudaMemcpyHostToDevice))
