@@ -1325,7 +1325,7 @@ namespace BellmanFordKernels
         u32 slot = start > ws ? start - ws : 0;
         u32 slotStarts = activeOwner ? 1u << slot : 0;
         slotStarts = reduce(warp, slotStarts, bit_or<u32>());
-        if (activeOwner) 
+        if (activeOwner)
         {
             table[slot] = laneID;
         }

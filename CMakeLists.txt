@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(shortest)
+project(bless)
 
 # C++
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
@@ -28,17 +28,17 @@ find_package(CURL REQUIRED)
 
 include_directories(.)
 
-add_executable(shortest
+add_executable(bless
     main.cu
 )
 
-target_link_libraries(shortest PRIVATE
+target_link_libraries(bless PRIVATE
     CURL::libcurl
     OpenMP::OpenMP_CXX
     CUDA::cudart
 )
 
-target_compile_options(shortest PRIVATE
+target_compile_options(bless PRIVATE
   "$<$<COMPILE_LANGUAGE:CXX>:-O3>"
   "$<$<COMPILE_LANGUAGE:CUDA>:-O3;--generate-line-info;-Xptxas=-O3,-v>"
 )
